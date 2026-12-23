@@ -325,37 +325,70 @@ export async function runCfWithRotation(
   throw new Error(`All active Cloudflare keys failed or exhausted. Last error: ${lastError}`);
 }
 
+function extractCfErrorMessage(rawText: string, status: number): string {
+  try {
+    const parsed = JSON.parse(rawText) as {
+      errors?: Array<{ code?: number; message?: string }>;
+      messages?: Array<{ message?: string }>;
+      error?: string;
+      message?: string;
+    };
+    if (Array.isArray(parsed.errors) && parsed.errors.length > 0) {
+      const formatted = parsed.errors
+        .map((e) => (e.code ? `[${e.code}] ${e.message || ''}` : e.message || JSON.stringify(e)))
+        .filter(Boolean)
+        .join('; ');
+      if (formatted) return `HTTP ${status}: ${formatted}`;
+    }
+    if (parsed.error) return `HTTP ${status}: ${parsed.error}`;
+    if (parsed.message) return `HTTP ${status}: ${parsed.message}`;
+  } catch {
+    // Non-JSON response
+  }
+  return `HTTP ${status}: ${rawText.slice(0, 300) || 'Unknown error'}`;
+}
+
 export async function testCfKey(
   accountId: string,
   apiToken: string
 ): Promise<{ ok: boolean; message: string }> {
+  const cleanAccountId = accountId.trim();
+  const cleanApiToken = apiToken.trim();
+
+  if (!cleanAccountId || !cleanApiToken) {
+    return { ok: false, message: 'Account ID and API Token are required.' };
+  }
+
   try {
     const res = await fetch('/api/cf-run', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: '@cf/zhipuai/glm-4.7-flash',
+        model: '@cf/meta/llama-3.1-8b-instruct-fp8',
         payload: {
-          messages: [{ role: 'user', content: 'Reply with OK' }],
+          messages: [{ role: 'user', content: 'hi' }],
           max_tokens: 5,
         },
-        accountId: accountId.trim(),
-        apiToken: apiToken.trim(),
+        accountId: cleanAccountId,
+        apiToken: cleanApiToken,
       }),
     });
 
+    const text = await res.text().catch(() => '');
+
     if (res.ok) {
+      try {
+        const parsed = JSON.parse(text) as { success?: boolean };
+        if (parsed.success === false) {
+          return { ok: false, message: extractCfErrorMessage(text, res.status) };
+        }
+      } catch {
+        // Non-JSON 200 OK
+      }
       return { ok: true, message: 'Key verified & active!' };
     }
 
-    const text = await res.text().catch(() => `HTTP ${res.status}`);
-    if (isQuotaOrRateLimitError(res.status, text)) {
-      return { ok: false, message: 'Daily Neuron quota exhausted (429).' };
-    }
-    if (isAuthError(res.status, text)) {
-      return { ok: false, message: 'Invalid Account ID or API Token (401/403).' };
-    }
-    return { ok: false, message: `HTTP ${res.status}: ${text.slice(0, 140)}` };
+    return { ok: false, message: extractCfErrorMessage(text, res.status) };
   } catch (err) {
     return {
       ok: false,

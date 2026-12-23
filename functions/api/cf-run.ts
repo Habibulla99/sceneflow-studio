@@ -48,22 +48,26 @@ export const onRequestPost: PagesFunction = async (context) => {
     );
   }
 
+  const cleanModel = model.trim();
+  const cleanAccountId = accountId.trim();
+  const cleanApiToken = apiToken.trim();
+
   // Basic sanity check on model identifier and accountId to prevent SSRF / path traversal
-  if (!/^@[a-z0-9-]+\/[a-z0-9._/-]+$/i.test(model) || model.includes('..')) {
+  if (!/^@[a-z0-9-]+\/[a-z0-9._/-]+$/i.test(cleanModel) || cleanModel.includes('..')) {
     return jsonResponse({ success: false, errors: [{ message: 'Invalid model identifier' }] }, 400);
   }
-  if (!/^[a-f0-9]{16,64}$/i.test(accountId.trim())) {
+  if (!/^[a-f0-9]{16,64}$/i.test(cleanAccountId)) {
     return jsonResponse({ success: false, errors: [{ message: 'Invalid Cloudflare Account ID format' }] }, 400);
   }
 
-  const upstreamUrl = `https://api.cloudflare.com/client/v4/accounts/${accountId.trim()}/ai/run/${model}`;
+  const upstreamUrl = `https://api.cloudflare.com/client/v4/accounts/${cleanAccountId}/ai/run/${cleanModel}`;
 
   let upstreamRes: Response;
   try {
     upstreamRes = await fetch(upstreamUrl, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${apiToken.trim()}`,
+        Authorization: `Bearer ${cleanApiToken}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(payload ?? {}),
