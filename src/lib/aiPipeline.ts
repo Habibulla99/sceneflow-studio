@@ -457,6 +457,13 @@ Return ONLY a strict JSON object with this exact shape:
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
+      systemInstruction: {
+        parts: [
+          {
+            text: 'Transcribe Bengali speech strictly in pure Bengali Unicode script (বাংলা লিপি). NEVER output Devanagari/Hindi characters. Only use English for actual spoken English terms.',
+          },
+        ],
+      },
       contents: [
         {
           parts: [

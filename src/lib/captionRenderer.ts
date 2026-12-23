@@ -5,6 +5,46 @@ export function easeInOutSine(t: number): number {
   return -(Math.cos(Math.PI * clamped) - 1) / 2;
 }
 
+export function easeOutCubic(t: number): number {
+  const clamped = Math.max(0, Math.min(1, t));
+  return 1 - Math.pow(1 - clamped, 3);
+}
+
+/**
+ * Computes a smoothed [0..1] RMS amplitude envelope at `fps` frames per second
+ * so Live Preview and Exported Video render identical audio-reactive waveforms.
+ */
+export function computeAudioRmsEnvelope(audioBuffer: AudioBuffer, fps = 30): number[] {
+  const channel = audioBuffer.getChannelData(0);
+  const samplesPerFrame = Math.max(1, Math.floor(audioBuffer.sampleRate / fps));
+  const totalFrames = Math.ceil(audioBuffer.duration * fps);
+  const raw: number[] = new Array(totalFrames).fill(0);
+
+  let maxRms = 0.001;
+  for (let f = 0; f < totalFrames; f++) {
+    const start = f * samplesPerFrame;
+    const end = Math.min(channel.length, start + samplesPerFrame);
+    let sumSq = 0;
+    for (let i = start; i < end; i++) {
+      const s = channel[i];
+      sumSq += s * s;
+    }
+    const rms = Math.sqrt(sumSq / Math.max(1, end - start));
+    raw[f] = rms;
+    if (rms > maxRms) maxRms = rms;
+  }
+
+  // Normalize and apply light temporal smoothing
+  const smoothed: number[] = new Array(totalFrames).fill(0);
+  let prev = 0;
+  for (let f = 0; f < totalFrames; f++) {
+    const norm = Math.min(1, (raw[f] / maxRms) * 1.35);
+    prev = prev * 0.45 + norm * 0.55;
+    smoothed[f] = prev;
+  }
+  return smoothed;
+}
+
 export function drawCoverWithKenBurns(
   ctx: CanvasRenderingContext2D,
   img: HTMLImageElement,
@@ -12,7 +52,9 @@ export function drawCoverWithKenBurns(
   canvasH: number,
   progress: number, // 0..1
   motion: CameraMotion,
-  alpha = 1
+  alpha = 1,
+  extraScale = 1,
+  extraOffsetX = 0
 ): void {
   if (!img.naturalWidth || !img.naturalHeight) return;
 
@@ -36,7 +78,7 @@ export function drawCoverWithKenBurns(
 
   let scale = 1.0;
   let offsetX = 0;
-  const maxPan = 0.05; // 10% total travel (-5% to +5%)
+  const maxPan = 0.05;
 
   switch (motion) {
     case 'zoom_in':
@@ -55,12 +97,121 @@ export function drawCoverWithKenBurns(
       break;
   }
 
-  const drawW = baseW * scale;
-  const drawH = baseH * scale;
-  const x = (canvasW - drawW) / 2 + offsetX;
+  const finalScale = scale * extraScale;
+  const drawW = baseW * finalScale;
+  const drawH = baseH * finalScale;
+  const x = (canvasW - drawW) / 2 + offsetX + extraOffsetX;
   const y = (canvasH - drawH) / 2;
 
   ctx.drawImage(img, x, y, drawW, drawH);
+  ctx.restore();
+}
+
+function drawVignetteGradients(
+  ctx: CanvasRenderingContext2D,
+  canvasW: number,
+  canvasH: number
+): void {
+  ctx.save();
+  // Top vignette
+  const topGrad = ctx.createLinearGradient(0, 0, 0, canvasH * 0.24);
+  topGrad.addColorStop(0, 'rgba(9, 9, 11, 0.62)');
+  topGrad.addColorStop(1, 'rgba(9, 9, 11, 0)');
+  ctx.fillStyle = topGrad;
+  ctx.fillRect(0, 0, canvasW, canvasH * 0.24);
+
+  // Bottom vignette for crisp subtitles & waveform
+  const botGrad = ctx.createLinearGradient(0, canvasH * 0.58, 0, canvasH);
+  botGrad.addColorStop(0, 'rgba(9, 9, 11, 0)');
+  botGrad.addColorStop(1, 'rgba(9, 9, 11, 0.85)');
+  ctx.fillStyle = botGrad;
+  ctx.fillRect(0, canvasH * 0.58, canvasW, canvasH * 0.42);
+  ctx.restore();
+}
+
+function drawFloatingParticles(
+  ctx: CanvasRenderingContext2D,
+  canvasW: number,
+  canvasH: number,
+  t: number
+): void {
+  ctx.save();
+  const count = 18;
+  for (let i = 0; i < count; i++) {
+    // Deterministic pseudo-random seed per particle
+    const seed1 = Math.sin(i * 12.9898) * 43758.5453;
+    const seed2 = Math.sin(i * 78.233) * 19341.123;
+    const fx = seed1 - Math.floor(seed1);
+    const fy = seed2 - Math.floor(seed2);
+
+    const speed = 0.03 + (i % 4) * 0.012;
+    const yNorm = (fy - t * speed + 10) % 1;
+    const xNorm = (fx + Math.sin(t * 0.7 + i) * 0.02 + 1) % 1;
+
+    const px = xNorm * canvasW;
+    const py = yNorm * canvasH;
+    const radius = (canvasW * 0.0028) * (0.7 + (i % 3) * 0.45);
+    const alpha = 0.14 + 0.14 * Math.sin(t * 1.4 + i);
+
+    ctx.fillStyle = `rgba(228, 228, 255, ${alpha.toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(px, py, radius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawTopProgressBar(
+  ctx: CanvasRenderingContext2D,
+  canvasW: number,
+  canvasH: number,
+  progress: number
+): void {
+  ctx.save();
+  const barH = Math.max(4, Math.round(canvasH * 0.004));
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.15)';
+  ctx.fillRect(0, 0, canvasW, barH);
+
+  const grad = ctx.createLinearGradient(0, 0, canvasW, 0);
+  grad.addColorStop(0, '#8b5cf6');
+  grad.addColorStop(1, '#22d3ee');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, canvasW * Math.max(0, Math.min(1, progress)), barH);
+  ctx.restore();
+}
+
+function drawAudioWaveform(
+  ctx: CanvasRenderingContext2D,
+  canvasW: number,
+  canvasH: number,
+  t: number,
+  energy: number
+): void {
+  ctx.save();
+  const barCount = 28;
+  const isVertical = canvasW < canvasH;
+  const totalW = canvasW * (isVertical ? 0.62 : 0.36);
+  const gap = totalW / (barCount * 1.8);
+  const barW = (totalW - gap * (barCount - 1)) / barCount;
+  const startX = (canvasW - totalW) / 2;
+  const centerY = isVertical ? canvasH * 0.905 : canvasH * 0.92;
+  const maxBarH = canvasH * (isVertical ? 0.042 : 0.055);
+  const minBarH = Math.max(3, maxBarH * 0.12);
+
+  for (let i = 0; i < barCount; i++) {
+    const distFromCenter = Math.abs(i - (barCount - 1) / 2) / (barCount / 2);
+    const envelope = 1 - distFromCenter * 0.55;
+    const wave = 0.55 + 0.45 * Math.sin(t * 11 + i * 0.65);
+    const level = Math.max(0.08, energy * envelope * wave);
+    const h = minBarH + (maxBarH - minBarH) * level;
+    const x = startX + i * (barW + gap);
+    const y = centerY - h / 2;
+
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(167, 139, 250, 0.9)' : 'rgba(34, 211, 238, 0.9)';
+    ctx.beginPath();
+    ctx.roundRect(x, y, barW, h, barW / 2);
+    ctx.fill();
+  }
   ctx.restore();
 }
 
@@ -102,18 +253,16 @@ export function drawReelsCaption(
   );
   const wordLocalProgress = chunkLocalProgress * activeChunk.length - activeWordIdx;
 
-  // Subtle bounce on the active spoken word
-  const bounce = 1 + 0.12 * Math.sin(Math.min(1, wordLocalProgress) * Math.PI);
+  const bounce = 1 + 0.14 * Math.sin(Math.min(1, wordLocalProgress) * Math.PI);
 
   ctx.save();
   const isVertical = canvasW < canvasH;
   const baseFontSize =
     style === 'bold_pop'
-      ? Math.round(canvasW * (isVertical ? 0.052 : 0.032))
-      : Math.round(canvasW * (isVertical ? 0.044 : 0.027));
+      ? Math.round(canvasW * (isVertical ? 0.058 : 0.036))
+      : Math.round(canvasW * (isVertical ? 0.048 : 0.03));
 
-  const fontSpec = `800 ${baseFontSize}px "Hind Siliguri", "Inter", sans-serif`;
-  ctx.font = fontSpec;
+  ctx.font = `800 ${baseFontSize}px "Hind Siliguri", "Inter", sans-serif`;
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
 
@@ -133,25 +282,25 @@ export function drawReelsCaption(
     scaledWidths.reduce((sum, w) => sum + w, 0) +
     scaledSpaceW * Math.max(0, activeChunk.length - 1);
 
-  const anchorY = isVertical ? canvasH * 0.78 : canvasH * 0.83;
+  const anchorY = isVertical ? canvasH * 0.77 : canvasH * 0.81;
   const startX = (canvasW - scaledTotalW) / 2;
 
   if (style === 'highlight_pill' || style === 'clean_minimal') {
     const padX = effectiveFontSize * 0.55;
     const padY = effectiveFontSize * 0.38;
     const boxW = scaledTotalW + padX * 2;
-    const boxH = effectiveFontSize * 1.35 + padY * 2;
+    const boxH = effectiveFontSize * 1.38 + padY * 2;
     const boxX = (canvasW - boxW) / 2;
     const boxY = anchorY - boxH / 2;
 
     ctx.fillStyle =
-      style === 'highlight_pill' ? 'rgba(9, 9, 11, 0.78)' : 'rgba(9, 9, 11, 0.62)';
+      style === 'highlight_pill' ? 'rgba(9, 9, 11, 0.8)' : 'rgba(9, 9, 11, 0.65)';
     ctx.beginPath();
     ctx.roundRect(boxX, boxY, boxW, boxH, effectiveFontSize * 0.36);
     ctx.fill();
 
     if (style === 'highlight_pill') {
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
       ctx.lineWidth = Math.max(1.5, effectiveFontSize * 0.04);
       ctx.stroke();
     }
@@ -188,10 +337,10 @@ export function drawReelsCaption(
     if (style === 'bold_pop') {
       ctx.lineJoin = 'round';
       ctx.miterLimit = 2;
-      ctx.strokeStyle = 'rgba(0, 0, 0, 0.92)';
-      ctx.lineWidth = Math.max(4, effectiveFontSize * 0.18);
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
-      ctx.shadowBlur = effectiveFontSize * 0.25;
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.94)';
+      ctx.lineWidth = Math.max(4.5, effectiveFontSize * 0.19);
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.9)';
+      ctx.shadowBlur = effectiveFontSize * 0.28;
       ctx.shadowOffsetY = effectiveFontSize * 0.08;
       ctx.strokeText(word, -wWidth / 2, 0);
       ctx.fillStyle = isActive ? '#fde047' : '#ffffff';
@@ -200,7 +349,6 @@ export function drawReelsCaption(
       ctx.fillStyle = isActive ? '#ffffff' : '#e4e4e7';
       ctx.fillText(word, -wWidth / 2, 0);
     } else {
-      // clean_minimal
       ctx.fillStyle = isActive ? '#22d3ee' : '#f4f4f5';
       ctx.fillText(word, -wWidth / 2, 0);
     }
@@ -217,10 +365,14 @@ export interface CompositionFrameOptions {
   canvasW: number;
   canvasH: number;
   t: number;
+  totalDuration?: number;
   scenes: SceneItem[];
   images: HTMLImageElement[];
   transcriptSegments: WhisperSegment[];
   captionStyle: CaptionStyle;
+  podcastMode?: boolean;
+  rmsEnvelope?: number[];
+  fps?: number;
   crossfadeSec?: number;
 }
 
@@ -234,13 +386,19 @@ export function renderCompositionFrame(opts: CompositionFrameOptions): void {
     images,
     transcriptSegments,
     captionStyle,
-    crossfadeSec = 0.35,
+    podcastMode = true,
+    rmsEnvelope,
+    fps = 30,
+    crossfadeSec = 0.4,
   } = opts;
 
   ctx.fillStyle = '#09090b';
   ctx.fillRect(0, 0, canvasW, canvasH);
 
   if (scenes.length === 0 || images.length === 0) return;
+
+  const totalDuration =
+    opts.totalDuration ?? Math.max(scenes[scenes.length - 1].endSec, 1);
 
   let sceneIdx = scenes.findIndex((s) => t >= s.startSec && t < s.endSec);
   if (sceneIdx === -1) {
@@ -251,6 +409,13 @@ export function renderCompositionFrame(opts: CompositionFrameOptions): void {
   const sceneDur = Math.max(0.5, scene.endSec - scene.startSec);
   const sceneProgress = Math.min(1, Math.max(0, (t - scene.startSec) / sceneDur));
 
+  // Subtle dynamic punch-zoom on scene entry (first 0.4s)
+  const timeSinceStart = Math.max(0, t - scene.startSec);
+  const entryScale =
+    timeSinceStart < crossfadeSec
+      ? 1 + 0.06 * (1 - easeOutCubic(timeSinceStart / crossfadeSec))
+      : 1;
+
   if (images[sceneIdx]) {
     drawCoverWithKenBurns(
       ctx,
@@ -259,15 +424,18 @@ export function renderCompositionFrame(opts: CompositionFrameOptions): void {
       canvasH,
       sceneProgress,
       scene.cameraMotion,
-      1
+      1,
+      entryScale,
+      0
     );
   }
 
-  // Smooth 0.35s crossfade into next scene
+  // Smooth 0.4s crossfade + subtle slide into next scene
   if (sceneIdx + 1 < scenes.length && images[sceneIdx + 1]) {
     const timeToEnd = scene.endSec - t;
     if (timeToEnd >= 0 && timeToEnd <= crossfadeSec) {
-      const fadeAlpha = easeInOutSine(1 - timeToEnd / crossfadeSec);
+      const fadeProgress = easeInOutSine(1 - timeToEnd / crossfadeSec);
+      const slideOffset = canvasW * 0.025 * (1 - fadeProgress);
       drawCoverWithKenBurns(
         ctx,
         images[sceneIdx + 1],
@@ -275,9 +443,24 @@ export function renderCompositionFrame(opts: CompositionFrameOptions): void {
         canvasH,
         0,
         scenes[sceneIdx + 1].cameraMotion,
-        fadeAlpha
+        fadeProgress,
+        1.04 - 0.04 * fadeProgress,
+        slideOffset
       );
     }
+  }
+
+  if (podcastMode) {
+    drawVignetteGradients(ctx, canvasW, canvasH);
+    drawFloatingParticles(ctx, canvasW, canvasH, t);
+    drawTopProgressBar(ctx, canvasW, canvasH, t / totalDuration);
+
+    const frameIdx = Math.floor(t * fps);
+    const energy =
+      rmsEnvelope && rmsEnvelope.length > 0
+        ? rmsEnvelope[Math.min(rmsEnvelope.length - 1, Math.max(0, frameIdx))]
+        : 0.35 + 0.25 * Math.sin(t * 6);
+    drawAudioWaveform(ctx, canvasW, canvasH, t, energy);
   }
 
   if (captionStyle !== 'off') {

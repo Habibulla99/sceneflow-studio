@@ -122,6 +122,7 @@ export function App() {
 
   // Render & Export states
   const [captionStyle, setCaptionStyle] = useState<CaptionStyle>('bold_pop');
+  const [podcastMode, setPodcastMode] = useState(true);
   const [isRendering, setIsRendering] = useState(false);
   const [renderProgress, setRenderProgress] = useState({ percent: 0, label: '' });
 
@@ -383,27 +384,28 @@ export function App() {
     setIsRendering(true);
     setRenderProgress({ percent: 0, label: 'Preparing WebCodecs renderer...' });
     try {
-      const mp4Blob = await renderProjectMp4({
+      const result = await renderProjectMp4({
         aspectRatio: project.aspectRatio,
         scenes: project.scenes,
         transcriptSegments: project.transcriptSegments,
         audioBlob: project.audioBlob,
         captionStyle,
+        podcastMode,
         onProgress: (percent, label) => setRenderProgress({ percent, label }),
       });
 
-      updateProject({ renderedVideoBlob: mp4Blob });
+      updateProject({ renderedVideoBlob: result.blob });
 
-      const url = URL.createObjectURL(mp4Blob);
+      const url = URL.createObjectURL(result.blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `${project.name.replace(/[^\w-]+/g, '_') || 'sceneflow'}.mp4`;
+      a.download = `${project.name.replace(/[^\w-]+/g, '_') || 'sceneflow'}.${result.extension}`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       setTimeout(() => URL.revokeObjectURL(url), 5000);
 
-      setBannerInfo('1080p MP4 rendered and downloaded!');
+      setBannerInfo(`1080p ${result.extension.toUpperCase()} rendered and downloaded!`);
     } catch (err) {
       setBannerError(err instanceof Error ? err.message : 'MP4 rendering failed.');
     } finally {
@@ -595,7 +597,9 @@ export function App() {
             isRendering={isRendering}
             renderProgress={renderProgress}
             captionStyle={captionStyle}
+            podcastMode={podcastMode}
             onChangeCaptionStyle={setCaptionStyle}
+            onTogglePodcastMode={setPodcastMode}
             onUpdateScene={handleUpdateScene}
             onRegenerateScene={handleRegenerateScene}
             onReplaceSceneImage={handleReplaceSceneImage}

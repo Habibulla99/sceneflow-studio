@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  AudioWaveform,
   Captions,
   CloudUpload,
   Download,
@@ -14,7 +15,7 @@ import {
 } from 'lucide-react';
 import type { CameraMotion, CaptionStyle, ProjectRecord, SceneItem } from '../types';
 import { formatFilenameTimestamp } from '../lib/srt';
-import { renderCompositionFrame } from '../lib/captionRenderer';
+import { computeAudioRmsEnvelope, renderCompositionFrame } from '../lib/captionRenderer';
 import { loadImageFromBlob } from '../lib/videoRenderer';
 
 interface StoryboardTabProps {
@@ -23,7 +24,9 @@ interface StoryboardTabProps {
   isRendering: boolean;
   renderProgress: { percent: number; label: string };
   captionStyle: CaptionStyle;
+  podcastMode: boolean;
   onChangeCaptionStyle: (style: CaptionStyle) => void;
+  onTogglePodcastMode: (val: boolean) => void;
   onUpdateScene: (sceneId: number, patch: Partial<SceneItem>) => void;
   onRegenerateScene: (sceneId: number) => Promise<void>;
   onReplaceSceneImage: (sceneId: number, file: File) => void;
@@ -43,7 +46,8 @@ function formatClock(seconds: number): string {
 const LivePreviewPlayer: React.FC<{
   project: ProjectRecord;
   captionStyle: CaptionStyle;
-}> = ({ project, captionStyle }) => {
+  podcastMode: boolean;
+}> = ({ project, captionStyle, podcastMode }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const rafRef = useRef<number | null>(null);
@@ -53,6 +57,7 @@ const LivePreviewPlayer: React.FC<{
   const [currentTime, setCurrentTime] = useState(0);
   const [loadedImages, setLoadedImages] = useState<HTMLImageElement[]>([]);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
+  const [rmsEnvelope, setRmsEnvelope] = useState<number[] | undefined>(undefined);
 
   const readyScenes = useMemo(
     () => project.scenes.filter((s) => Boolean(s.imageBlob)),
@@ -70,11 +75,31 @@ const LivePreviewPlayer: React.FC<{
   useEffect(() => {
     if (!project.audioBlob) {
       setAudioUrl(null);
+      setRmsEnvelope(undefined);
       return;
     }
     const url = URL.createObjectURL(project.audioBlob);
     setAudioUrl(url);
-    return () => URL.revokeObjectURL(url);
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const audioCtx = new AudioContext();
+        const buf = await project.audioBlob!.arrayBuffer();
+        const decoded = await audioCtx.decodeAudioData(buf);
+        await audioCtx.close();
+        if (!cancelled) {
+          setRmsEnvelope(computeAudioRmsEnvelope(decoded, 30));
+        }
+      } catch {
+        if (!cancelled) setRmsEnvelope(undefined);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      URL.revokeObjectURL(url);
+    };
   }, [project.audioBlob]);
 
   useEffect(() => {
@@ -108,14 +133,28 @@ const LivePreviewPlayer: React.FC<{
         canvasW: previewW,
         canvasH: previewH,
         t,
+        totalDuration,
         scenes: readyScenes,
         images: loadedImages,
         transcriptSegments: project.transcriptSegments,
         captionStyle,
-        crossfadeSec: 0.35,
+        podcastMode,
+        rmsEnvelope,
+        fps: 30,
+        crossfadeSec: 0.4,
       });
     },
-    [previewW, previewH, readyScenes, loadedImages, project.transcriptSegments, captionStyle]
+    [
+      previewW,
+      previewH,
+      totalDuration,
+      readyScenes,
+      loadedImages,
+      project.transcriptSegments,
+      captionStyle,
+      podcastMode,
+      rmsEnvelope,
+    ]
   );
 
   // Redraw immediately when paused or parameters change
@@ -402,7 +441,9 @@ export const StoryboardTab: React.FC<StoryboardTabProps> = ({
   isRendering,
   renderProgress,
   captionStyle,
+  podcastMode,
   onChangeCaptionStyle,
+  onTogglePodcastMode,
   onUpdateScene,
   onRegenerateScene,
   onReplaceSceneImage,
@@ -454,6 +495,20 @@ export const StoryboardTab: React.FC<StoryboardTabProps> = ({
               </option>
             </select>
           </div>
+
+          <button
+            type="button"
+            onClick={() => onTogglePodcastMode(!podcastMode)}
+            title="Toggle Waveform, Top Progress Bar & Floating Particles"
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+              podcastMode
+                ? 'border-violet-500 bg-violet-500/15 text-violet-200'
+                : 'border-zinc-700 bg-zinc-950 text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            <AudioWaveform className="h-3.5 w-3.5" />
+            Podcast GFX: {podcastMode ? 'ON' : 'OFF'}
+          </button>
 
           <span className="text-xs text-zinc-400">
             {readyCount} / {project.scenes.length} scenes ready
@@ -550,7 +605,11 @@ export const StoryboardTab: React.FC<StoryboardTabProps> = ({
       )}
 
       {/* Instant Live Full-Video Preview Player */}
-      <LivePreviewPlayer project={project} captionStyle={captionStyle} />
+      <LivePreviewPlayer
+        project={project}
+        captionStyle={captionStyle}
+        podcastMode={podcastMode}
+      />
 
       {/* Scene Cards Grid */}
       {project.scenes.length === 0 ? (
