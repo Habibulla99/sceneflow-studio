@@ -817,6 +817,453 @@ function renderComparison(
   ctx.restore();
 }
 
+/**
+ * Template 6: Timeline Flow
+ * Vertical accent hairline stem drawing top-to-bottom + 2-4 glowing circular nodes
+ * popping in sequentially with short labels sliding right beside each node.
+ */
+function renderTimelineFlow(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  scene: SceneItem,
+  progress: number,
+  scaleUnit: number,
+  theme: ColorTheme
+): void {
+  const isVert = W < H;
+  const title = scene.mgData?.headline || scene.mgData?.badge || 'PROCESS';
+  const items =
+    scene.mgData?.items && scene.mgData.items.length > 0
+      ? scene.mgData.items.slice(0, 4)
+      : ['Step One', 'Step Two', 'Step Three'];
+
+  const blockW = W * (isVert ? 0.78 : 0.56);
+  const startX = (W - blockW) / 2;
+  const stemX = startX + 24 * scaleUnit;
+  const rowH = Math.round((isVert ? 105 : 88) * scaleUnit);
+  const totalH = 44 * scaleUnit + items.length * rowH;
+  const topY = H * (isVert ? 0.41 : 0.42) - totalH / 2;
+
+  drawKineticEyebrow(
+    ctx,
+    title,
+    startX,
+    topY,
+    Math.round(22 * scaleUnit),
+    progress,
+    16 * scaleUnit,
+    theme,
+    'left'
+  );
+
+  const firstNodeY = topY + 58 * scaleUnit;
+  const lastNodeY = firstNodeY + (items.length - 1) * rowH;
+
+  // Vertical stem drawing top-to-bottom
+  const stemP = easeOutExpo((progress - 0.08) / 0.36);
+  ctx.save();
+  ctx.strokeStyle = rgba(theme.accent, 0.5);
+  ctx.lineWidth = Math.max(1.5, 2 * scaleUnit);
+  ctx.beginPath();
+  ctx.moveTo(stemX, firstNodeY);
+  ctx.lineTo(stemX, firstNodeY + (lastNodeY - firstNodeY) * stemP);
+  ctx.stroke();
+  ctx.restore();
+
+  const itemFont = Math.round((isVert ? 34 : 30) * scaleUnit);
+  items.forEach((item, idx) => {
+    const delay = 0.12 + idx * 0.09;
+    const nodeP = easeOutBack((progress - delay) / 0.22);
+    const textP = easeOutExpo((progress - (delay + 0.04)) / 0.24);
+    const ny = firstNodeY + idx * rowH;
+    const nodeR = Math.round(9 * scaleUnit);
+
+    ctx.save();
+    ctx.globalAlpha *= clamp01(nodeP * 1.4);
+    ctx.translate(stemX, ny);
+    ctx.scale(nodeP, nodeP);
+    ctx.fillStyle = theme.bgDeep;
+    ctx.strokeStyle = theme.accent;
+    ctx.lineWidth = Math.max(2, 2.5 * scaleUnit);
+    ctx.shadowColor = theme.accent;
+    ctx.shadowBlur = 10 * scaleUnit;
+    ctx.beginPath();
+    ctx.arc(0, 0, nodeR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.save();
+    ctx.globalAlpha *= textP;
+    ctx.font = `600 ${itemFont}px "Hind Siliguri", "Inter", sans-serif`;
+    ctx.fillStyle = theme.ivory;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    const slideX = (1 - textP) * 28 * scaleUnit;
+    const lines = wrapLines(ctx, item, blockW - 72 * scaleUnit, 2);
+    const baseLineY = lines.length > 1 ? ny - (itemFont * 1.38) / 2 : ny;
+    lines.forEach((l, li) => {
+      ctx.fillText(l, stemX + 34 * scaleUnit + slideX, baseLineY + li * itemFont * 1.38);
+    });
+    ctx.restore();
+  });
+}
+
+/**
+ * Template 7: Bar Chart
+ * 2-4 sleek horizontal pill bars animating left-to-right with staggered offsets
+ * + crisp label and numeric/percentage callout.
+ */
+function renderBarChart(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  scene: SceneItem,
+  progress: number,
+  scaleUnit: number,
+  theme: ColorTheme
+): void {
+  const isVert = W < H;
+  const title = scene.mgData?.headline || scene.mgData?.badge || 'DATA BREAKDOWN';
+  const items =
+    scene.mgData?.items && scene.mgData.items.length > 0
+      ? scene.mgData.items.slice(0, 4)
+      : ['Factor A', 'Factor B', 'Factor C'];
+  const defaultVals = [86, 62, 38, 24];
+  const values = items.map((_, i) => {
+    const raw = scene.mgData?.chartValues?.[i];
+    return typeof raw === 'number' && Number.isFinite(raw)
+      ? Math.max(5, Math.min(100, raw))
+      : defaultVals[i % defaultVals.length];
+  });
+
+  const chartW = W * (isVert ? 0.82 : 0.6);
+  const startX = (W - chartW) / 2;
+  const rowH = Math.round((isVert ? 105 : 88) * scaleUnit);
+  const totalH = 44 * scaleUnit + items.length * rowH;
+  const topY = H * (isVert ? 0.41 : 0.42) - totalH / 2;
+
+  drawKineticEyebrow(
+    ctx,
+    title,
+    startX,
+    topY,
+    Math.round(22 * scaleUnit),
+    progress,
+    16 * scaleUnit,
+    theme,
+    'left'
+  );
+
+  const labelFont = Math.round((isVert ? 30 : 26) * scaleUnit);
+  const barH = Math.round(18 * scaleUnit);
+  const rowsY = topY + 52 * scaleUnit;
+
+  items.forEach((label, idx) => {
+    const delay = 0.14 + idx * 0.09;
+    const p = easeOutExpo((progress - delay) / 0.34);
+    const y = rowsY + idx * rowH;
+    const val = values[idx];
+
+    ctx.save();
+    ctx.globalAlpha *= clamp01(p * 1.4);
+
+    ctx.font = `600 ${labelFont}px "Hind Siliguri", "Inter", sans-serif`;
+    ctx.fillStyle = theme.ivory;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, startX, y);
+
+    ctx.font = `700 ${labelFont}px "Inter", sans-serif`;
+    ctx.fillStyle = theme.accent;
+    ctx.textAlign = 'right';
+    ctx.fillText(`${Math.round(val * p)}%`, startX + chartW, y);
+
+    const trackY = y + labelFont * 0.85;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+    ctx.beginPath();
+    ctx.roundRect(startX, trackY, chartW, barH, barH / 2);
+    ctx.fill();
+
+    const fillW = Math.max(barH, chartW * (val / 100) * p);
+    const grad = ctx.createLinearGradient(startX, 0, startX + fillW, 0);
+    grad.addColorStop(0, rgba(theme.accent, 0.72));
+    grad.addColorStop(1, theme.accent);
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.roundRect(startX, trackY, fillW, barH, barH / 2);
+    ctx.fill();
+    ctx.restore();
+  });
+}
+
+/**
+ * Template 8: Quote Pull
+ * Oversized subtle translucent quote glyph + centered editorial quote with
+ * baseline mask reveal + animated short accent divider + tracked speaker badge.
+ */
+function renderQuotePull(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  scene: SceneItem,
+  progress: number,
+  scaleUnit: number,
+  theme: ColorTheme
+): void {
+  const isVert = W < H;
+  const opticalCenterY = H * (isVert ? 0.41 : 0.42);
+  const quote = scene.mgData?.headline || scene.narrationText || '';
+  const source = scene.mgData?.badge || 'EDITORIAL NOTE';
+
+  const quoteFont = Math.round((isVert ? 54 : 46) * scaleUnit);
+  const lineH = quoteFont * 1.38;
+
+  ctx.save();
+  ctx.font = `700 ${quoteFont}px "Hind Siliguri", "Inter", sans-serif`;
+  const lines = wrapLines(ctx, quote, W * 0.78, 4);
+  ctx.restore();
+
+  const totalH = lines.length * lineH;
+  const startY = opticalCenterY - totalH / 2 + lineH / 2;
+
+  // Oversized subtle translucent “ glyph (opacity 0.18)
+  const glyphP = easeOutExpo(progress / 0.22);
+  ctx.save();
+  ctx.globalAlpha *= 0.18 * glyphP;
+  ctx.font = `700 ${Math.round(190 * scaleUnit)}px Georgia, serif`;
+  ctx.fillStyle = theme.accent;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('“', W / 2, startY - lineH * 0.95);
+  ctx.restore();
+
+  drawBaselineMaskedLines(
+    ctx,
+    lines,
+    W / 2,
+    startY,
+    lineH,
+    quoteFont,
+    progress,
+    theme,
+    0.12,
+    0.08,
+    'center',
+    0,
+    W,
+    false
+  );
+
+  // Short accent divider + tracked speaker badge
+  const divP = easeOutExpo((progress - 0.24) / 0.24);
+  const divY = startY + (lines.length - 0.5) * lineH + 28 * scaleUnit;
+  const divW = W * 0.12 * divP;
+  ctx.save();
+  ctx.fillStyle = theme.accent;
+  ctx.fillRect(W / 2 - divW / 2, divY, divW, 2);
+  ctx.restore();
+
+  drawKineticEyebrow(
+    ctx,
+    source,
+    W / 2,
+    divY + 32 * scaleUnit,
+    Math.round(20 * scaleUnit),
+    Math.max(0, progress - 0.22),
+    12 * scaleUnit,
+    theme,
+    'center'
+  );
+}
+
+/**
+ * Template 9: Myth vs Fact
+ * Top card (✕ MYTH) recedes slightly as bottom glowing accent card (✓ FACT)
+ * springs into primary focus.
+ */
+function renderMythVsFact(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  scene: SceneItem,
+  progress: number,
+  scaleUnit: number,
+  theme: ColorTheme
+): void {
+  const isVert = W < H;
+  const opticalCenterY = H * (isVert ? 0.41 : 0.42);
+  const mythText = scene.mgData?.leftLabel || scene.mgData?.items?.[0] || 'Common Myth';
+  const factText =
+    scene.mgData?.rightLabel ||
+    scene.mgData?.items?.[1] ||
+    scene.mgData?.headline ||
+    'Verified Fact';
+
+  const cardW = W * (isVert ? 0.82 : 0.56);
+  const pad = Math.round(40 * scaleUnit);
+  const cardFont = Math.round((isVert ? 36 : 32) * scaleUnit);
+  const tagFont = Math.round(20 * scaleUnit);
+  const gap = Math.round(26 * scaleUnit);
+
+  ctx.save();
+  ctx.font = `600 ${cardFont}px "Hind Siliguri", "Inter", sans-serif`;
+  const lines1 = wrapLines(ctx, mythText, cardW - pad * 2, 2);
+  const lines2 = wrapLines(ctx, factText, cardW - pad * 2, 2);
+  ctx.restore();
+
+  const h1 = tagFont + 16 * scaleUnit + lines1.length * cardFont * 1.38 + pad * 1.4;
+  const h2 = tagFont + 16 * scaleUnit + lines2.length * cardFont * 1.38 + pad * 1.4;
+  const startY = opticalCenterY - (h1 + gap + h2) / 2;
+  const x = (W - cardW) / 2;
+
+  // Myth card enters first, then softly recedes to 0.65 opacity when Fact arrives
+  const p1 = easeOutExpo((progress - 0.06) / 0.24);
+  const recede = progress > 0.26 ? 1 - 0.35 * easeOutCubic((progress - 0.26) / 0.2) : 1;
+  ctx.save();
+  ctx.globalAlpha *= p1 * recede;
+  ctx.fillStyle = theme.glassBg;
+  ctx.strokeStyle = theme.glassBorder;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(x, startY + (1 - p1) * 20 * scaleUnit, cardW, h1, Math.round(16 * scaleUnit));
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.font = `600 ${tagFont}px "Inter", "Hind Siliguri", sans-serif`;
+  ctx.fillStyle = theme.slate;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillText('✕  MYTH', x + pad, startY + (1 - p1) * 20 * scaleUnit + pad * 0.6);
+
+  ctx.font = `600 ${cardFont}px "Hind Siliguri", "Inter", sans-serif`;
+  ctx.fillStyle = theme.slate;
+  lines1.forEach((l, i) =>
+    ctx.fillText(
+      l,
+      x + pad,
+      startY + (1 - p1) * 20 * scaleUnit + pad * 0.6 + tagFont + 14 * scaleUnit + i * cardFont * 1.38
+    )
+  );
+  ctx.restore();
+
+  // Fact card springs into primary focus
+  const y2 = startY + h1 + gap;
+  const p2 = easeOutBack((progress - 0.22) / 0.28);
+  const factScale = 0.94 + 0.06 * p2;
+  ctx.save();
+  ctx.globalAlpha *= clamp01(p2 * 1.3);
+  ctx.translate(W / 2, y2 + h2 / 2);
+  ctx.scale(factScale, factScale);
+  ctx.translate(-W / 2, -(y2 + h2 / 2));
+
+  ctx.fillStyle = rgba(theme.accent, 0.08);
+  ctx.strokeStyle = rgba(theme.accent, 0.55);
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.roundRect(x, y2, cardW, h2, Math.round(16 * scaleUnit));
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.font = `700 ${tagFont}px "Inter", "Hind Siliguri", sans-serif`;
+  ctx.fillStyle = theme.accent;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillText('✓  FACT', x + pad, y2 + pad * 0.6);
+
+  ctx.font = `700 ${cardFont}px "Hind Siliguri", "Inter", sans-serif`;
+  ctx.fillStyle = theme.ivory;
+  lines2.forEach((l, i) =>
+    ctx.fillText(l, x + pad, y2 + pad * 0.6 + tagFont + 14 * scaleUnit + i * cardFont * 1.38)
+  );
+  ctx.restore();
+}
+
+/**
+ * Template 10: Spotlight Word
+ * Concentric whisper-thin rotating/expanding geometric rings behind a monumental
+ * 1-3 word key phrase with audio-reactive pulse.
+ */
+function renderSpotlightWord(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  scene: SceneItem,
+  progress: number,
+  t: number,
+  scaleUnit: number,
+  theme: ColorTheme,
+  audioEnergy: number
+): void {
+  const isVert = W < H;
+  const centerY = H * (isVert ? 0.41 : 0.42);
+  const phrase =
+    scene.mgData?.highlightValue ||
+    scene.mgData?.headline ||
+    scene.narrationText ||
+    'FOCUS';
+  const badge = scene.mgData?.badge || 'SPOTLIGHT';
+
+  // Concentric whisper-thin rotating/expanding rings
+  const ringExpand = easeOutExpo(progress / 0.35);
+  const pulse = 1 + 0.06 * clamp01(audioEnergy);
+  const radii = [165, 235, 305].map((r) => r * scaleUnit * ringExpand * pulse);
+
+  ctx.save();
+  radii.forEach((r, idx) => {
+    ctx.save();
+    ctx.translate(W / 2, centerY);
+    ctx.rotate(t * (idx % 2 === 0 ? 0.18 : -0.14));
+    ctx.strokeStyle = rgba(theme.accent, 0.24 - idx * 0.06);
+    ctx.lineWidth = 1;
+    ctx.setLineDash(idx === 1 ? [10 * scaleUnit, 14 * scaleUnit] : []);
+    ctx.beginPath();
+    ctx.arc(0, 0, Math.max(10, r), 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  });
+  ctx.restore();
+
+  drawKineticEyebrow(
+    ctx,
+    badge,
+    W / 2,
+    centerY - 125 * scaleUnit,
+    Math.round(22 * scaleUnit),
+    progress,
+    16 * scaleUnit,
+    theme,
+    'center'
+  );
+
+  const wordSize = Math.round((isVert ? 86 : 78) * scaleUnit);
+  ctx.save();
+  ctx.font = `700 ${wordSize}px "Hind Siliguri", "Inter", sans-serif`;
+  const lines = wrapLines(ctx, phrase, W * 0.78, 2);
+  ctx.restore();
+
+  const lineH = wordSize * 1.38;
+  const startY = centerY - ((lines.length - 1) * lineH) / 2;
+
+  drawBaselineMaskedLines(
+    ctx,
+    lines,
+    W / 2,
+    startY,
+    lineH,
+    wordSize,
+    progress,
+    theme,
+    0.1,
+    0.08,
+    'center',
+    0,
+    W,
+    false
+  );
+}
+
 export function renderMotionGraphicScene(
   ctx: CanvasRenderingContext2D,
   canvasW: number,
@@ -874,6 +1321,21 @@ export function renderMotionGraphicScene(
       break;
     case 'comparison':
       renderComparison(ctx, canvasW, canvasH, scene, progress, scaleUnit, theme);
+      break;
+    case 'timeline_flow':
+      renderTimelineFlow(ctx, canvasW, canvasH, scene, progress, scaleUnit, theme);
+      break;
+    case 'bar_chart':
+      renderBarChart(ctx, canvasW, canvasH, scene, progress, scaleUnit, theme);
+      break;
+    case 'quote_pull':
+      renderQuotePull(ctx, canvasW, canvasH, scene, progress, scaleUnit, theme);
+      break;
+    case 'myth_vs_fact':
+      renderMythVsFact(ctx, canvasW, canvasH, scene, progress, scaleUnit, theme);
+      break;
+    case 'spotlight_word':
+      renderSpotlightWord(ctx, canvasW, canvasH, scene, progress, t, scaleUnit, theme, audioEnergy);
       break;
     case 'kinetic_title':
     default:

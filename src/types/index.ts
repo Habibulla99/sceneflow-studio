@@ -71,13 +71,19 @@ export type MgTemplate =
   | 'stat_counter'
   | 'callout_card'
   | 'bullet_list'
-  | 'comparison';
+  | 'comparison'
+  | 'timeline_flow'
+  | 'bar_chart'
+  | 'quote_pull'
+  | 'myth_vs_fact'
+  | 'spotlight_word';
 
 export interface MgData {
   badge?: string;
   headline?: string;
   highlightValue?: string;
   items?: string[];
+  chartValues?: number[];
   leftLabel?: string;
   rightLabel?: string;
 }

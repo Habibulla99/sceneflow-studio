@@ -320,6 +320,11 @@ const MG_TEMPLATE_LABELS: Record<MgTemplate, string> = {
   callout_card: 'Callout Card',
   bullet_list: 'Bullet List',
   comparison: 'Comparison',
+  timeline_flow: 'Timeline Flow',
+  bar_chart: 'Bar Chart',
+  quote_pull: 'Quote Pull',
+  myth_vs_fact: 'Myth vs Fact',
+  spotlight_word: 'Spotlight Word',
 };
 
 const SceneCard: React.FC<{
@@ -465,6 +470,11 @@ const SceneCard: React.FC<{
             <option value="mg:callout_card">MG: Callout Card</option>
             <option value="mg:bullet_list">MG: Bullet List</option>
             <option value="mg:comparison">MG: Comparison</option>
+            <option value="mg:timeline_flow">MG: Timeline Flow</option>
+            <option value="mg:bar_chart">MG: Bar Chart</option>
+            <option value="mg:quote_pull">MG: Quote Pull</option>
+            <option value="mg:myth_vs_fact">MG: Myth vs Fact</option>
+            <option value="mg:spotlight_word">MG: Spotlight Word</option>
           </select>
         </div>
 
@@ -491,7 +501,7 @@ const SceneCard: React.FC<{
                 placeholder="Badge (e.g. PRO TIP)"
                 className="rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 focus:border-cyan-500 focus:outline-none"
               />
-              {scene.mgTemplate === 'stat_counter' && (
+              {(scene.mgTemplate === 'stat_counter' || scene.mgTemplate === 'spotlight_word') && (
                 <input
                   type="text"
                   value={scene.mgData?.highlightValue ?? ''}
@@ -500,7 +510,9 @@ const SceneCard: React.FC<{
                       mgData: { ...scene.mgData, highlightValue: e.target.value },
                     })
                   }
-                  placeholder="Stat (e.g. 95%)"
+                  placeholder={
+                    scene.mgTemplate === 'spotlight_word' ? 'Key word (1-3 words)' : 'Stat (e.g. 95%)'
+                  }
                   className="rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-cyan-300 font-semibold focus:border-cyan-500 focus:outline-none"
                 />
               )}
@@ -518,7 +530,11 @@ const SceneCard: React.FC<{
               className="w-full rounded-lg border border-zinc-800 bg-zinc-950 p-2 text-xs text-zinc-200 focus:border-cyan-500 focus:outline-none"
             />
 
-            {(scene.mgTemplate === 'bullet_list' || scene.mgTemplate === 'comparison') && (
+            {(scene.mgTemplate === 'bullet_list' ||
+              scene.mgTemplate === 'comparison' ||
+              scene.mgTemplate === 'timeline_flow' ||
+              scene.mgTemplate === 'bar_chart' ||
+              scene.mgTemplate === 'myth_vs_fact') && (
               <textarea
                 rows={2}
                 value={(scene.mgData?.items || []).join('\n')}
@@ -531,11 +547,31 @@ const SceneCard: React.FC<{
                   })
                 }
                 placeholder={
-                  scene.mgTemplate === 'comparison'
-                    ? 'Line 1: Before / Bad\nLine 2: After / Good'
-                    : 'One bullet per line (max 3)'
+                  scene.mgTemplate === 'comparison' || scene.mgTemplate === 'myth_vs_fact'
+                    ? 'Line 1: Myth / Before\nLine 2: Fact / After'
+                    : 'One item per line (max 3-4)'
                 }
                 className="w-full rounded-lg border border-zinc-800 bg-zinc-950 p-2 text-xs text-zinc-200 focus:border-cyan-500 focus:outline-none"
+              />
+            )}
+
+            {scene.mgTemplate === 'bar_chart' && (
+              <input
+                type="text"
+                value={(scene.mgData?.chartValues || []).join(', ')}
+                onChange={(e) =>
+                  onUpdateScene(scene.sceneId, {
+                    mgData: {
+                      ...scene.mgData,
+                      chartValues: e.target.value
+                        .split(',')
+                        .map((v) => Number(v.trim()))
+                        .filter((n) => Number.isFinite(n)),
+                    },
+                  })
+                }
+                placeholder="Bar values 0-100 (e.g. 85, 60, 35)"
+                className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 focus:border-cyan-500 focus:outline-none"
               />
             )}
           </div>
