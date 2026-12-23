@@ -6,7 +6,7 @@ const GEMINI_KEY_STORAGE = 'sceneflow_gemini_key_v1';
 const MODEL_NEURON_ESTIMATES: Record<string, number> = {
   '@cf/openai/whisper-large-v3-turbo': 400,
   '@cf/meta/llama-4-scout-17b-16e-instruct': 300,
-  '@cf/zhipuai/glm-4.7-flash': 200,
+  '@cf/mistralai/mistral-small-3.1-24b-instruct': 250,
   '@cf/black-forest-labs/flux-1-schnell': 250,
   '@cf/myshell-ai/melotts': 150,
 };

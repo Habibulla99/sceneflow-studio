@@ -252,16 +252,41 @@ export async function transcribeAudioWhisper(
 
 const CAMERA_MOTIONS: CameraMotion[] = ['zoom_in', 'zoom_out', 'pan_left', 'pan_right'];
 
-function extractJsonArray(rawText: string): unknown[] {
+function extractJsonArray(rawInput: unknown): unknown[] {
+  if (Array.isArray(rawInput)) {
+    if (rawInput.length === 0) throw new Error('LLM returned an empty scene array.');
+    return rawInput;
+  }
+
+  if (rawInput && typeof rawInput === 'object') {
+    const obj = rawInput as { scenes?: unknown };
+    if (Array.isArray(obj.scenes) && obj.scenes.length > 0) {
+      return obj.scenes;
+    }
+  }
+
+  const rawText = typeof rawInput === 'string' ? rawInput : JSON.stringify(rawInput ?? '');
   const stripped = rawText
     .replace(/```json\s*/gi, '')
     .replace(/```\s*/g, '')
     .trim();
 
+  // Handle { "scenes": [...] } wrapper if returned
+  if (stripped.startsWith('{')) {
+    try {
+      const obj = JSON.parse(stripped) as { scenes?: unknown };
+      if (Array.isArray(obj.scenes) && obj.scenes.length > 0) {
+        return obj.scenes;
+      }
+    } catch {
+      // Fall through to bracket extraction
+    }
+  }
+
   const startIdx = stripped.indexOf('[');
   const endIdx = stripped.lastIndexOf(']');
   if (startIdx === -1 || endIdx === -1 || endIdx <= startIdx) {
-    throw new Error('LLM output did not contain a valid JSON array.');
+    throw new Error(`LLM output did not contain a valid JSON array. Raw: ${stripped.slice(0, 180)}`);
   }
   const slice = stripped.slice(startIdx, endIdx + 1);
   const parsed = JSON.parse(slice);
@@ -309,10 +334,10 @@ Rules:
 
   const modelsToTry = [
     '@cf/meta/llama-4-scout-17b-16e-instruct',
-    '@cf/zhipuai/glm-4.7-flash',
+    '@cf/mistralai/mistral-small-3.1-24b-instruct',
   ];
 
-  let lastError: unknown = null;
+  const errors: string[] = [];
 
   for (const model of modelsToTry) {
     try {
@@ -330,22 +355,34 @@ Rules:
       );
 
       const json = res.json as {
-        result?: {
-          response?: string;
-          choices?: Array<{ message?: { content?: string } }>;
-        };
+        response?: unknown;
+        choices?: Array<{ message?: { content?: unknown } }>;
+        result?:
+          | string
+          | unknown[]
+          | {
+              response?: unknown;
+              choices?: Array<{ message?: { content?: unknown } }>;
+            };
       };
 
-      const rawText =
-        json?.result?.response ||
-        json?.result?.choices?.[0]?.message?.content ||
-        (typeof json?.result === 'string' ? json.result : '');
+      const resultObj =
+        json?.result && typeof json.result === 'object' && !Array.isArray(json.result)
+          ? json.result
+          : undefined;
 
-      if (!rawText) {
+      const rawOutput: unknown =
+        resultObj?.response ??
+        resultObj?.choices?.[0]?.message?.content ??
+        json?.response ??
+        json?.choices?.[0]?.message?.content ??
+        (typeof json?.result === 'string' || Array.isArray(json?.result) ? json.result : undefined);
+
+      if (rawOutput === undefined || rawOutput === null || rawOutput === '') {
         throw new Error(`${model} returned an empty response.`);
       }
 
-      const arr = extractJsonArray(rawText) as Array<Record<string, unknown>>;
+      const arr = extractJsonArray(rawOutput) as Array<Record<string, unknown>>;
       return arr.map((item, idx) => {
         const rawMotion = String(item.cameraMotion || '');
         const motion: CameraMotion = CAMERA_MOTIONS.includes(rawMotion as CameraMotion)
@@ -366,13 +403,13 @@ Rules:
         };
       });
     } catch (err) {
-      lastError = err;
+      const msg = err instanceof Error ? err.message : String(err);
+      console.warn(`[ScenePlanner] ${model} failed:`, msg);
+      errors.push(`${model}: ${msg}`);
     }
   }
 
-  throw lastError instanceof Error
-    ? lastError
-    : new Error('Scene planning failed on both primary and fallback LLM models.');
+  throw new Error(`Scene planning failed. ${errors.join(' | Fallback -> ')}`);
 }
 
 export async function generateSceneImage(
