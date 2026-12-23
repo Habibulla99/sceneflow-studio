@@ -64,11 +64,12 @@ export const onRequestPost: PagesFunction = async (context) => {
     return jsonResponse({ success: false, errors: [{ message: 'Invalid Cloudflare Account ID format' }] }, 400);
   }
 
-  const upstreamUrl = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(cleanAccountId)}/ai/run/${cleanModel}`;
+  const targetUrl = `https://api.cloudflare.com/client/v4/accounts/${cleanAccountId}/ai/run/${cleanModel}`;
+  console.log('[cf-run] Fetching:', targetUrl);
 
   let upstreamRes: Response;
   try {
-    upstreamRes = await fetch(upstreamUrl, {
+    upstreamRes = await fetch(targetUrl, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${cleanApiToken}`,
@@ -78,7 +79,10 @@ export const onRequestPost: PagesFunction = async (context) => {
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Upstream fetch failed';
-    return jsonResponse({ success: false, errors: [{ message }] }, 502);
+    return jsonResponse(
+      { success: false, errors: [{ message: `${message} [URL: /ai/run/${cleanModel}]` }] },
+      502
+    );
   }
 
   const contentType = upstreamRes.headers.get('Content-Type') || 'application/octet-stream';
@@ -86,6 +90,37 @@ export const onRequestPost: PagesFunction = async (context) => {
   // Forward JSON responses (including 429 / quota / auth errors) directly with status code preserved
   if (contentType.includes('application/json') || contentType.includes('text/')) {
     const text = await upstreamRes.text();
+    if (!upstreamRes.ok) {
+      try {
+        const parsed = JSON.parse(text) as {
+          success?: boolean;
+          errors?: Array<{ code?: number; message?: string }>;
+          message?: string;
+        };
+        if (Array.isArray(parsed.errors) && parsed.errors.length > 0) {
+          parsed.errors = parsed.errors.map((e) => ({
+            ...e,
+            message: `${e.message || 'Cloudflare API error'} [URL: /ai/run/${cleanModel}]`,
+          }));
+        } else {
+          parsed.errors = [
+            {
+              message: `${parsed.message || text || `HTTP ${upstreamRes.status}`} [URL: /ai/run/${cleanModel}]`,
+            },
+          ];
+        }
+        return jsonResponse(parsed, upstreamRes.status);
+      } catch {
+        return jsonResponse(
+          {
+            success: false,
+            errors: [{ message: `${text || `HTTP ${upstreamRes.status}`} [URL: /ai/run/${cleanModel}]` }],
+          },
+          upstreamRes.status
+        );
+      }
+    }
+
     return new Response(text, {
       status: upstreamRes.status,
       headers: {
@@ -96,6 +131,16 @@ export const onRequestPost: PagesFunction = async (context) => {
   }
 
   // Forward binary responses (e.g., FLUX PNG/JPEG bytes, MeloTTS MP3/WAV bytes)
+  if (!upstreamRes.ok) {
+    return jsonResponse(
+      {
+        success: false,
+        errors: [{ message: `HTTP ${upstreamRes.status} binary error [URL: /ai/run/${cleanModel}]` }],
+      },
+      upstreamRes.status
+    );
+  }
+
   const buffer = await upstreamRes.arrayBuffer();
   return new Response(buffer, {
     status: upstreamRes.status,
