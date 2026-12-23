@@ -366,7 +366,7 @@ export const CreateProjectTab: React.FC<CreateProjectTabProps> = ({
                 }`}
               >
                 {project.transcriptionEngine === 'gemini'
-                  ? 'Transcribed by Gemini 2.5 Flash'
+                  ? 'Transcribed by Gemini 3.5 Flash'
                   : 'Transcribed by Cloudflare Whisper'}
               </span>
             )}

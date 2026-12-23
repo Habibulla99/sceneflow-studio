@@ -620,15 +620,43 @@ function hasDevanagari(segments: WhisperSegment[], scenes: SceneItem[]): boolean
   );
 }
 
+async function callGeminiWithFallback(
+  geminiKey: string,
+  body: Record<string, unknown>
+): Promise<{ response: Response; modelUsed: string }> {
+  const models = ['gemini-3.5-flash', 'gemini-3.5-flash-lite'];
+  let lastRes: Response | null = null;
+  let lastModel = models[0];
+
+  for (let i = 0; i < models.length; i++) {
+    const model = models[i];
+    lastModel = model;
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+      geminiKey
+    )}`;
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+    if (res.status === 404 && i < models.length - 1) {
+      console.warn(`[Gemini] ${model} returned 404, falling back to ${models[i + 1]}`);
+      lastRes = res;
+      continue;
+    }
+
+    return { response: res, modelUsed: model };
+  }
+
+  return { response: lastRes!, modelUsed: lastModel };
+}
+
 async function cleanupDevanagariWithGemini(
   segments: WhisperSegment[],
   scenes: SceneItem[],
   geminiKey: string
 ): Promise<{ segments: WhisperSegment[]; scenes: SceneItem[] }> {
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
-    geminiKey
-  )}`;
-
   const payload = {
     segments,
     scenes: scenes.map((s) => ({
@@ -642,20 +670,16 @@ async function cleanupDevanagariWithGemini(
     })),
   };
 
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      systemInstruction: {
-        parts: [
-          {
-            text: 'Convert and fix all Devanagari/Hindi characters (U+0900-U+097F) into 100% pure natural Bengali Unicode script (বাংলা লিপি, U+0980-U+09FF). Keep actual English words in English. Return ONLY valid JSON matching the input structure.',
-          },
-        ],
-      },
-      contents: [{ parts: [{ text: JSON.stringify(payload) }] }],
-      generationConfig: { responseMimeType: 'application/json', temperature: 0.1 },
-    }),
+  const { response: res } = await callGeminiWithFallback(geminiKey, {
+    systemInstruction: {
+      parts: [
+        {
+          text: 'Convert and fix all Devanagari/Hindi characters (U+0900-U+097F) into 100% pure natural Bengali Unicode script (বাংলা লিপি, U+0980-U+09FF). Keep actual English words in English. Return ONLY valid JSON matching the input structure.',
+        },
+      ],
+    },
+    contents: [{ parts: [{ text: JSON.stringify(payload) }] }],
+    generationConfig: { responseMimeType: 'application/json', temperature: 0.1 },
   });
 
   if (!res.ok) return { segments, scenes };
@@ -767,44 +791,36 @@ Return ONLY a strict JSON object with this exact shape:
   "scenes": [{ "sceneId": number, "startSec": number, "endSec": number, "sceneType": "photo" | "motion_graphic", "mgTemplate"?: string, "mgData"?: object, "narrationText": string, "visualPromptEn": string, "cameraMotion": "zoom_in" | "zoom_out" | "pan_left" | "pan_right" }]
 }`;
 
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
-    geminiKey
-  )}`;
-
-  const response = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      systemInstruction: {
-        parts: [
-          {
-            text: 'Transcribe strictly in pure Bengali Unicode script (বাংলা লিপি, U+0980–U+09FF). Zero Devanagari/Hindi characters (U+0900–U+097F). Keep actual English words in English.',
-          },
-        ],
-      },
-      contents: [
+  const { response, modelUsed } = await callGeminiWithFallback(geminiKey, {
+    systemInstruction: {
+      parts: [
         {
-          parts: [
-            {
-              inlineData: {
-                mimeType: audioMime,
-                data: base64Audio,
-              },
-            },
-            { text: prompt },
-          ],
+          text: 'Transcribe strictly in pure Bengali Unicode script (বাংলা লিপি, U+0980–U+09FF). Zero Devanagari/Hindi characters (U+0900–U+097F). Keep actual English words in English.',
         },
       ],
-      generationConfig: {
-        responseMimeType: 'application/json',
-        temperature: 0.3,
+    },
+    contents: [
+      {
+        parts: [
+          {
+            inlineData: {
+              mimeType: audioMime,
+              data: base64Audio,
+            },
+          },
+          { text: prompt },
+        ],
       },
-    }),
+    ],
+    generationConfig: {
+      responseMimeType: 'application/json',
+      temperature: 0.3,
+    },
   });
 
   if (!response.ok) {
     const errText = await response.text().catch(() => `HTTP ${response.status}`);
-    throw new Error(`Gemini 2.5 Flash error (${response.status}): ${errText.slice(0, 240)}`);
+    throw new Error(`${modelUsed} error (${response.status}): ${errText.slice(0, 240)}`);
   }
 
   const data = (await response.json()) as {
@@ -815,7 +831,7 @@ Return ONLY a strict JSON object with this exact shape:
 
   const rawText = data.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
   if (!rawText.trim()) {
-    throw new Error('Gemini 2.5 Flash returned an empty response.');
+    throw new Error(`${modelUsed} returned an empty response.`);
   }
 
   const cleaned = rawText
@@ -828,7 +844,7 @@ Return ONLY a strict JSON object with this exact shape:
   };
 
   if (!Array.isArray(parsed.scenes) || parsed.scenes.length === 0) {
-    throw new Error('Gemini 2.5 Flash did not return valid scenes.');
+    throw new Error(`${modelUsed} did not return valid scenes.`);
   }
 
   const scenes: SceneItem[] = enforceHumanSceneCap(

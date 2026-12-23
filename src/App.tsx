@@ -237,7 +237,7 @@ export function App() {
       if (loadGeminiKey()) {
         setProgress({
           stage: 'transcribing',
-          message: 'Transcribing audio & planning scenes with Gemini 2.5 Flash...',
+          message: 'Transcribing audio & planning scenes with Gemini 3.5 Flash...',
           completedScenes: 0,
           totalScenes: 0,
         });
