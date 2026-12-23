@@ -364,7 +364,7 @@ export async function testCfKey(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: '@cf/meta/llama-3.1-8b-instruct-fp8',
+        model: '@cf/meta/llama-4-scout-17b-16e-instruct',
         payload: {
           messages: [{ role: 'user', content: 'hi' }],
           max_tokens: 5,
