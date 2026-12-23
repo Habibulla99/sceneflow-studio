@@ -640,10 +640,28 @@ async function callGeminiWithFallback(
       body: JSON.stringify(body),
     });
 
-    if (res.status === 404 && i < models.length - 1) {
-      console.warn(`[Gemini] ${model} returned 404, falling back to ${models[i + 1]}`);
-      lastRes = res;
-      continue;
+    if (!res.ok && i < models.length - 1) {
+      const errBody = await res
+        .clone()
+        .text()
+        .catch(() => '');
+      const lower = errBody.toLowerCase();
+      const isRetryable =
+        res.status === 404 ||
+        res.status === 429 ||
+        res.status === 500 ||
+        res.status === 503 ||
+        lower.includes('unavailable') ||
+        lower.includes('high demand');
+
+      if (isRetryable) {
+        console.warn(
+          `[Gemini] ${model} failed (${res.status}), waiting 800ms before falling back to ${models[i + 1]}...`
+        );
+        lastRes = res;
+        await new Promise((r) => setTimeout(r, 800));
+        continue;
+      }
     }
 
     return { response: res, modelUsed: model };
