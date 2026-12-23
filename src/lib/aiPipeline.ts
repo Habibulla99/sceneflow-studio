@@ -265,6 +265,14 @@ const MG_TEMPLATES: MgTemplate[] = [
   'quote_pull',
   'myth_vs_fact',
   'spotlight_word',
+  'line_graph',
+  'donut_breakdown',
+  'checklist_reveal',
+  'headline_highlight',
+  'dual_metric',
+  'warning_alert',
+  'pyramid_hierarchy',
+  'chapter_stamp',
 ];
 
 function normalizeSceneItem(item: Record<string, unknown>, idx: number): SceneItem {
@@ -467,11 +475,18 @@ Rules:
 1. Group the narration into natural 3-7 second scenes aligned to audio pauses. Cover the entire audio timeline from start to finish without gaps.
 2. HYBRID MIX RULE (STRICT): Only 35-40% of scenes should be "photo" (human/character/story moments, MAX 2.5 seconds each) and 60-65% MUST be "motion_graphic" (concepts, numbers, warnings, steps, tips, comparisons, summaries).
 3. For "motion_graphic" scenes:
-   - Choose "mgTemplate" from these 10 templates based on content:
-     * "stat_counter" (single key number/percentage), "bar_chart" (comparing 2-4 numbers/levels with chartValues: number[]),
-     * "myth_vs_fact" (wrong vs right / misconception vs truth), "timeline_flow" (steps/process/routine),
-     * "quote_pull" (punchy wisdom/advice/warning), "spotlight_word" (dramatic 1-3 word hook),
-     * "bullet_list" (2-3 tips), "comparison" (before vs after), "callout_card" (key insight box), "kinetic_title" (bold headline).
+   - Choose "mgTemplate" from these 18 templates based on content:
+     * Trends/spikes/growth over time -> "line_graph" (with chartValues: number[])
+     * Ratios/splits/percentages -> "donut_breakdown" (with items + chartValues: number[])
+     * Actionable steps/habits -> "checklist_reveal" (with items: string[])
+     * Editorial key sentence -> "headline_highlight"
+     * Two contrasting numbers (Normal vs High) -> "dual_metric" (with items: [v1, v2], leftLabel, rightLabel)
+     * Urgent mistake/red flag -> "warning_alert"
+     * 3-level priority/framework -> "pyramid_hierarchy" (with 3 items: [peak, mid, base])
+     * Major section transition -> "chapter_stamp" (with highlightValue: "01".."09")
+     * Single stat -> "stat_counter", bar comparison -> "bar_chart", wrong vs right -> "myth_vs_fact",
+     * Routine/sequence -> "timeline_flow", wisdom/quote -> "quote_pull", 1-3 word hook -> "spotlight_word",
+     * Tips -> "bullet_list", before/after -> "comparison", key box -> "callout_card", bold title -> "kinetic_title".
    - Never use the same mgTemplate twice in a row.
    - Provide concise "mgData": { "badge"?: string, "headline"?: string, "highlightValue"?: string, "items"?: string[], "chartValues"?: number[], "leftLabel"?: string, "rightLabel"?: string }.
    - Keep "narrationText", "headline", "items", "badge", "leftLabel", "rightLabel" in pure Bengali Unicode (বাংলা লিপি) if the audio is Bangla (NEVER Hindi/Devanagari).
@@ -714,7 +729,7 @@ Task 1 (Transcription): Transcribe the audio with accurate timestamps. If the au
 Task 2 (Hybrid Podcast Reels Scene Planning): Group the narration into natural 3-7 second scenes covering 0 to ${durationSec.toFixed(1)} seconds.
 - STRICT HYBRID RATIO: Only 35-40% of scenes should be "photo" (human/character/story moments, MAX 2.5 seconds each) and 60-65% MUST be "motion_graphic" (concepts, numbers, warnings, steps, tips, comparisons, summaries).
 - For "motion_graphic" scenes:
-  - Pick "mgTemplate" from these 10 templates: "kinetic_title" | "stat_counter" | "callout_card" | "bullet_list" | "comparison" | "timeline_flow" | "bar_chart" | "quote_pull" | "myth_vs_fact" | "spotlight_word" (numbers->bar_chart/stat_counter, wrong vs right->myth_vs_fact, steps->timeline_flow, punchy line->quote_pull, dramatic 1-3 word hook->spotlight_word). Avoid two consecutive identical mgTemplate layouts.
+  - Pick "mgTemplate" from these 18 templates: "kinetic_title" | "stat_counter" | "callout_card" | "bullet_list" | "comparison" | "timeline_flow" | "bar_chart" | "quote_pull" | "myth_vs_fact" | "spotlight_word" | "line_graph" | "donut_breakdown" | "checklist_reveal" | "headline_highlight" | "dual_metric" | "warning_alert" | "pyramid_hierarchy" | "chapter_stamp" (trends->line_graph, ratios->donut_breakdown, actionable steps->checklist_reveal, magazine sentence->headline_highlight, 2 KPIs->dual_metric, red flag->warning_alert, 3-level framework->pyramid_hierarchy, section transition->chapter_stamp, numbers->bar_chart/stat_counter, wrong vs right->myth_vs_fact, steps->timeline_flow, quote->quote_pull, 1-3 word hook->spotlight_word). Avoid two consecutive identical mgTemplate layouts.
   - Provide concise "mgData": { "badge"?: string, "headline"?: string, "highlightValue"?: string, "items"?: string[], "chartValues"?: number[], "leftLabel"?: string, "rightLabel"?: string } in pure Bengali Unicode (বাংলা লিপি) for Bangla audio (or English for English audio).
 - For "photo" scenes: write a vivid English image-generation prompt in "visualPromptEn" applying this Visual Style: ${styleDesc}. ${charLock} Aspect ratio ${params.aspectRatio}. No text/subtitles/watermarks.
 - Alternate "cameraMotion" across scenes using ONLY: "zoom_in", "zoom_out", "pan_left", "pan_right".

@@ -76,7 +76,15 @@ export type MgTemplate =
   | 'bar_chart'
   | 'quote_pull'
   | 'myth_vs_fact'
-  | 'spotlight_word';
+  | 'spotlight_word'
+  | 'line_graph'
+  | 'donut_breakdown'
+  | 'checklist_reveal'
+  | 'headline_highlight'
+  | 'dual_metric'
+  | 'warning_alert'
+  | 'pyramid_hierarchy'
+  | 'chapter_stamp';
 
 export interface MgData {
   badge?: string;

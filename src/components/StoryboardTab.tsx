@@ -325,6 +325,14 @@ const MG_TEMPLATE_LABELS: Record<MgTemplate, string> = {
   quote_pull: 'Quote Pull',
   myth_vs_fact: 'Myth vs Fact',
   spotlight_word: 'Spotlight Word',
+  line_graph: 'Line Graph',
+  donut_breakdown: 'Donut Breakdown',
+  checklist_reveal: 'Checklist Reveal',
+  headline_highlight: 'Headline Highlight',
+  dual_metric: 'Dual Metric',
+  warning_alert: 'Warning Alert',
+  pyramid_hierarchy: 'Pyramid Hierarchy',
+  chapter_stamp: 'Chapter Stamp',
 };
 
 const SceneCard: React.FC<{
@@ -465,16 +473,32 @@ const SceneCard: React.FC<{
             className="rounded-lg border border-zinc-800 bg-zinc-950 px-2 py-1 text-xs text-zinc-200 focus:border-violet-500 focus:outline-none"
           >
             <option value="photo">Photo (FLUX AI)</option>
-            <option value="mg:kinetic_title">MG: Kinetic Title</option>
-            <option value="mg:stat_counter">MG: Stat Counter</option>
-            <option value="mg:callout_card">MG: Callout Card</option>
-            <option value="mg:bullet_list">MG: Bullet List</option>
-            <option value="mg:comparison">MG: Comparison</option>
-            <option value="mg:timeline_flow">MG: Timeline Flow</option>
-            <option value="mg:bar_chart">MG: Bar Chart</option>
-            <option value="mg:quote_pull">MG: Quote Pull</option>
-            <option value="mg:myth_vs_fact">MG: Myth vs Fact</option>
-            <option value="mg:spotlight_word">MG: Spotlight Word</option>
+            <optgroup label="Editorial & Hooks">
+              <option value="mg:kinetic_title">MG: Kinetic Title</option>
+              <option value="mg:headline_highlight">MG: Headline Highlight</option>
+              <option value="mg:spotlight_word">MG: Spotlight Word</option>
+              <option value="mg:quote_pull">MG: Quote Pull</option>
+              <option value="mg:callout_card">MG: Callout Card</option>
+              <option value="mg:chapter_stamp">MG: Chapter Stamp</option>
+            </optgroup>
+            <optgroup label="Data & Charts">
+              <option value="mg:stat_counter">MG: Stat Counter</option>
+              <option value="mg:dual_metric">MG: Dual Metric</option>
+              <option value="mg:bar_chart">MG: Bar Chart</option>
+              <option value="mg:line_graph">MG: Line Graph</option>
+              <option value="mg:donut_breakdown">MG: Donut Breakdown</option>
+            </optgroup>
+            <optgroup label="Lists & Frameworks">
+              <option value="mg:bullet_list">MG: Bullet List</option>
+              <option value="mg:checklist_reveal">MG: Checklist Reveal</option>
+              <option value="mg:timeline_flow">MG: Timeline Flow</option>
+              <option value="mg:pyramid_hierarchy">MG: Pyramid Hierarchy</option>
+            </optgroup>
+            <optgroup label="Comparisons & Alerts">
+              <option value="mg:comparison">MG: Comparison</option>
+              <option value="mg:myth_vs_fact">MG: Myth vs Fact</option>
+              <option value="mg:warning_alert">MG: Warning Alert</option>
+            </optgroup>
           </select>
         </div>
 
@@ -501,7 +525,11 @@ const SceneCard: React.FC<{
                 placeholder="Badge (e.g. PRO TIP)"
                 className="rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 focus:border-cyan-500 focus:outline-none"
               />
-              {(scene.mgTemplate === 'stat_counter' || scene.mgTemplate === 'spotlight_word') && (
+              {(scene.mgTemplate === 'stat_counter' ||
+                scene.mgTemplate === 'spotlight_word' ||
+                scene.mgTemplate === 'chapter_stamp' ||
+                scene.mgTemplate === 'line_graph' ||
+                scene.mgTemplate === 'donut_breakdown') && (
                 <input
                   type="text"
                   value={scene.mgData?.highlightValue ?? ''}
@@ -511,7 +539,11 @@ const SceneCard: React.FC<{
                     })
                   }
                   placeholder={
-                    scene.mgTemplate === 'spotlight_word' ? 'Key word (1-3 words)' : 'Stat (e.g. 95%)'
+                    scene.mgTemplate === 'spotlight_word'
+                      ? 'Key word (1-3 words)'
+                      : scene.mgTemplate === 'chapter_stamp'
+                      ? 'Stamp (e.g. 01)'
+                      : 'Value (e.g. 95%)'
                   }
                   className="rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-cyan-300 font-semibold focus:border-cyan-500 focus:outline-none"
                 />
@@ -534,7 +566,11 @@ const SceneCard: React.FC<{
               scene.mgTemplate === 'comparison' ||
               scene.mgTemplate === 'timeline_flow' ||
               scene.mgTemplate === 'bar_chart' ||
-              scene.mgTemplate === 'myth_vs_fact') && (
+              scene.mgTemplate === 'myth_vs_fact' ||
+              scene.mgTemplate === 'checklist_reveal' ||
+              scene.mgTemplate === 'donut_breakdown' ||
+              scene.mgTemplate === 'dual_metric' ||
+              scene.mgTemplate === 'pyramid_hierarchy') && (
               <textarea
                 rows={2}
                 value={(scene.mgData?.items || []).join('\n')}
@@ -547,15 +583,19 @@ const SceneCard: React.FC<{
                   })
                 }
                 placeholder={
-                  scene.mgTemplate === 'comparison' || scene.mgTemplate === 'myth_vs_fact'
-                    ? 'Line 1: Myth / Before\nLine 2: Fact / After'
+                  scene.mgTemplate === 'comparison' ||
+                  scene.mgTemplate === 'myth_vs_fact' ||
+                  scene.mgTemplate === 'dual_metric'
+                    ? 'Line 1: Left / Myth\nLine 2: Right / Fact'
                     : 'One item per line (max 3-4)'
                 }
                 className="w-full rounded-lg border border-zinc-800 bg-zinc-950 p-2 text-xs text-zinc-200 focus:border-cyan-500 focus:outline-none"
               />
             )}
 
-            {scene.mgTemplate === 'bar_chart' && (
+            {(scene.mgTemplate === 'bar_chart' ||
+              scene.mgTemplate === 'line_graph' ||
+              scene.mgTemplate === 'donut_breakdown') && (
               <input
                 type="text"
                 value={(scene.mgData?.chartValues || []).join(', ')}
@@ -570,7 +610,7 @@ const SceneCard: React.FC<{
                     },
                   })
                 }
-                placeholder="Bar values 0-100 (e.g. 85, 60, 35)"
+                placeholder="Chart values 0-100 (e.g. 25, 50, 75, 92)"
                 className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 focus:border-cyan-500 focus:outline-none"
               />
             )}
