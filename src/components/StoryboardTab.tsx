@@ -1,0 +1,340 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  Captions,
+  CloudUpload,
+  Download,
+  FileArchive,
+  Film,
+  ImagePlus,
+  Loader2,
+  RefreshCw,
+} from 'lucide-react';
+import type { CameraMotion, ProjectRecord, SceneItem } from '../types';
+import { formatFilenameTimestamp } from '../lib/srt';
+
+interface StoryboardTabProps {
+  project: ProjectRecord;
+  driveConfigured: boolean;
+  isRendering: boolean;
+  renderProgress: { percent: number; label: string };
+  burnCaptions: boolean;
+  onToggleBurnCaptions: (val: boolean) => void;
+  onUpdateScene: (sceneId: number, patch: Partial<SceneItem>) => void;
+  onRegenerateScene: (sceneId: number) => Promise<void>;
+  onReplaceSceneImage: (sceneId: number, file: File) => void;
+  onRenderMp4: () => Promise<void>;
+  onDownloadZip: () => Promise<void>;
+  onSaveToDrive: () => Promise<void>;
+  isSavingDrive: boolean;
+}
+
+const SceneCard: React.FC<{
+  scene: SceneItem;
+  aspectRatio: '9:16' | '16:9';
+  onUpdateScene: (sceneId: number, patch: Partial<SceneItem>) => void;
+  onRegenerateScene: (sceneId: number) => Promise<void>;
+  onReplaceSceneImage: (sceneId: number, file: File) => void;
+}> = ({ scene, aspectRatio, onUpdateScene, onRegenerateScene, onReplaceSceneImage }) => {
+  const [imgUrl, setImgUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!scene.imageBlob) {
+      setImgUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(scene.imageBlob);
+    setImgUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [scene.imageBlob]);
+
+  const timeRange = `${formatFilenameTimestamp(scene.startSec).replace('-', ':')} → ${formatFilenameTimestamp(
+    scene.endSec
+  ).replace('-', ':')}`;
+
+  return (
+    <div className="flex flex-col rounded-xl border border-zinc-800 bg-zinc-900/70 overflow-hidden">
+      {/* Image Preview */}
+      <div
+        className={`relative w-full bg-zinc-950 flex items-center justify-center overflow-hidden ${
+          aspectRatio === '9:16' ? 'aspect-[9/16] max-h-80' : 'aspect-video'
+        }`}
+      >
+        {imgUrl ? (
+          <img
+            src={imgUrl}
+            alt={`Scene ${scene.sceneId}`}
+            className="h-full w-full object-cover"
+          />
+        ) : (
+          <div className="flex flex-col items-center gap-2 p-4 text-center text-xs text-zinc-500">
+            {scene.status === 'generating' ? (
+              <>
+                <Loader2 className="h-6 w-6 animate-spin text-violet-400" />
+                <span>Generating FLUX image...</span>
+              </>
+            ) : scene.status === 'error' ? (
+              <>
+                <AlertTriangle className="h-6 w-6 text-red-400" />
+                <span className="text-red-300">{scene.errorMessage || 'Generation failed'}</span>
+              </>
+            ) : (
+              <span>No image yet</span>
+            )}
+          </div>
+        )}
+
+        {scene.status === 'generating' && imgUrl && (
+          <div className="absolute inset-0 flex items-center justify-center bg-zinc-950/70 backdrop-blur-xs">
+            <Loader2 className="h-7 w-7 animate-spin text-violet-400" />
+          </div>
+        )}
+
+        <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5 rounded-md bg-zinc-950/80 px-2 py-1 text-xs font-semibold text-zinc-100 backdrop-blur-xs">
+          <span>#{String(scene.sceneId).padStart(2, '0')}</span>
+          <span className="text-zinc-400 font-normal">{timeRange}</span>
+        </div>
+      </div>
+
+      {/* Controls */}
+      <div className="flex flex-1 flex-col gap-3 p-4">
+        <div>
+          <span className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+            Narration
+          </span>
+          <p className="mt-0.5 text-xs text-zinc-200 line-clamp-2">
+            {scene.narrationText || '(No narration text)'}
+          </p>
+        </div>
+
+        <div className="flex-1">
+          <label className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+            Visual Prompt (English)
+          </label>
+          <textarea
+            rows={3}
+            value={scene.visualPromptEn}
+            onChange={(e) => onUpdateScene(scene.sceneId, { visualPromptEn: e.target.value })}
+            className="mt-1 w-full rounded-lg border border-zinc-800 bg-zinc-950 p-2 text-xs text-zinc-200 focus:border-violet-500 focus:outline-none"
+          />
+        </div>
+
+        <div className="flex items-center justify-between gap-2">
+          <select
+            value={scene.cameraMotion}
+            onChange={(e) =>
+              onUpdateScene(scene.sceneId, { cameraMotion: e.target.value as CameraMotion })
+            }
+            className="rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 focus:border-violet-500 focus:outline-none"
+          >
+            <option value="zoom_in">Zoom In</option>
+            <option value="zoom_out">Zoom Out</option>
+            <option value="pan_left">Pan Left</option>
+            <option value="pan_right">Pan Right</option>
+          </select>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={scene.status === 'generating'}
+              onClick={() => onRegenerateScene(scene.sceneId)}
+              title="Regenerate Scene Image"
+              className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700 disabled:opacity-50"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${scene.status === 'generating' ? 'animate-spin' : ''}`}
+              />
+              Regen
+            </button>
+
+            <label
+              title="Upload Custom Image"
+              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700"
+            >
+              <ImagePlus className="h-3.5 w-3.5" />
+              Replace
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) onReplaceSceneImage(scene.sceneId, file);
+                }}
+                className="hidden"
+              />
+            </label>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export const StoryboardTab: React.FC<StoryboardTabProps> = ({
+  project,
+  driveConfigured,
+  isRendering,
+  renderProgress,
+  burnCaptions,
+  onToggleBurnCaptions,
+  onUpdateScene,
+  onRegenerateScene,
+  onReplaceSceneImage,
+  onRenderMp4,
+  onDownloadZip,
+  onSaveToDrive,
+  isSavingDrive,
+}) => {
+  const readyCount = useMemo(
+    () => project.scenes.filter((s) => Boolean(s.imageBlob)).length,
+    [project.scenes]
+  );
+
+  const [renderedVideoUrl, setRenderedVideoUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!project.renderedVideoBlob) {
+      setRenderedVideoUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(project.renderedVideoBlob);
+    setRenderedVideoUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [project.renderedVideoBlob]);
+
+  return (
+    <div className="space-y-6">
+      {/* Top Export & Render Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-zinc-800 bg-zinc-900/80 p-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={() => onToggleBurnCaptions(!burnCaptions)}
+            className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium transition ${
+              burnCaptions
+                ? 'border-violet-500 bg-violet-500/15 text-violet-200'
+                : 'border-zinc-700 bg-zinc-950 text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            <Captions className="h-4 w-4" />
+            Caption Burn-in: {burnCaptions ? 'ON' : 'OFF'}
+          </button>
+
+          <span className="text-xs text-zinc-400">
+            {readyCount} / {project.scenes.length} scenes ready
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            disabled={isRendering || readyCount === 0}
+            onClick={onRenderMp4}
+            className="inline-flex items-center gap-2 rounded-lg bg-violet-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50"
+          >
+            {isRendering ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Film className="h-4 w-4" />
+            )}
+            {isRendering ? `Rendering ${renderProgress.percent}%` : 'Render & Download MP4'}
+          </button>
+
+          <button
+            type="button"
+            disabled={project.scenes.length === 0}
+            onClick={onDownloadZip}
+            className="inline-flex items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-800 px-4 py-2 text-xs font-semibold text-zinc-100 transition hover:bg-zinc-700 disabled:opacity-50"
+          >
+            <FileArchive className="h-4 w-4 text-emerald-400" />
+            Download Premiere Pro ZIP (Instant)
+          </button>
+
+          <button
+            type="button"
+            disabled={!driveConfigured || isSavingDrive || project.scenes.length === 0}
+            onClick={onSaveToDrive}
+            title={
+              driveConfigured
+                ? 'Backup project to Google Drive'
+                : 'Set VITE_GOOGLE_CLIENT_ID in .env to enable Google Drive'
+            }
+            className="inline-flex items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-800 px-4 py-2 text-xs font-semibold text-zinc-100 transition hover:bg-zinc-700 disabled:opacity-50"
+          >
+            {isSavingDrive ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <CloudUpload className="h-4 w-4 text-sky-400" />
+            )}
+            {isSavingDrive ? 'Saving...' : 'Save to Google Drive'}
+          </button>
+        </div>
+      </div>
+
+      {/* Render Progress Banner */}
+      {isRendering && (
+        <div className="rounded-xl border border-violet-500/40 bg-violet-950/20 p-4">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-medium text-violet-200">{renderProgress.label}</span>
+            <span className="font-semibold text-violet-300">{renderProgress.percent}%</span>
+          </div>
+          <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-zinc-800">
+            <div
+              className="h-full bg-violet-500 transition-all duration-200"
+              style={{ width: `${renderProgress.percent}%` }}
+            />
+          </div>
+          <p className="mt-2 text-[11px] text-amber-300/90">
+            Please keep this Chrome tab open and active during WebCodecs 1080p MP4 rendering.
+          </p>
+        </div>
+      )}
+
+      {/* Rendered MP4 Preview */}
+      {renderedVideoUrl && !isRendering && (
+        <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/10 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+            <span className="text-xs font-semibold text-emerald-300">
+              Latest Rendered MP4 Ready
+            </span>
+            <a
+              href={renderedVideoUrl}
+              download={`${project.name.replace(/[^\w-]+/g, '_') || 'sceneflow'}.mp4`}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Download MP4 Again
+            </a>
+          </div>
+          <video
+            controls
+            src={renderedVideoUrl}
+            className="max-h-96 w-full rounded-lg bg-black"
+          />
+        </div>
+      )}
+
+      {/* Scene Cards Grid */}
+      {project.scenes.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-zinc-800 bg-zinc-900/30 p-12 text-center">
+          <p className="text-sm text-zinc-400">
+            No scenes generated yet. Go to <strong>Create Project</strong> and click{' '}
+            <strong>Generate All Scenes</strong>.
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          {project.scenes.map((scene) => (
+            <SceneCard
+              key={scene.sceneId}
+              scene={scene}
+              aspectRatio={project.aspectRatio}
+              onUpdateScene={onUpdateScene}
+              onRegenerateScene={onRegenerateScene}
+              onReplaceSceneImage={onReplaceSceneImage}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};

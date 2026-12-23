@@ -1,0 +1,439 @@
+import {
+  STYLE_PRESETS,
+  type AspectRatio,
+  type CameraMotion,
+  type CfKeyEntry,
+  type SceneItem,
+  type StylePresetId,
+  type WhisperSegment,
+} from '../types';
+import { loadGeminiKey, runCfWithRotation } from './keyManager';
+
+function base64ToUint8Array(base64: string): Uint8Array {
+  const clean = base64.replace(/^data:[^;]+;base64,/, '');
+  const binary = atob(clean);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+async function blobToBase64(blob: Blob): Promise<string> {
+  const buffer = await blob.arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+  const chunkSize = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+/**
+ * Converts raw 16-bit signed little-endian PCM bytes to a standard RIFF WAV Blob.
+ */
+function pcm16ToWavBlob(pcmBytes: Uint8Array, sampleRate = 24000, numChannels = 1): Blob {
+  const bitsPerSample = 16;
+  const byteRate = (sampleRate * numChannels * bitsPerSample) / 8;
+  const blockAlign = (numChannels * bitsPerSample) / 8;
+  const dataSize = pcmBytes.byteLength;
+  const buffer = new ArrayBuffer(44 + dataSize);
+  const view = new DataView(buffer);
+
+  const writeString = (offset: number, str: string) => {
+    for (let i = 0; i < str.length; i++) {
+      view.setUint8(offset + i, str.charCodeAt(i));
+    }
+  };
+
+  writeString(0, 'RIFF');
+  view.setUint32(4, 36 + dataSize, true);
+  writeString(8, 'WAVE');
+  writeString(12, 'fmt ');
+  view.setUint32(16, 16, true); // PCM chunk size
+  view.setUint16(20, 1, true); // AudioFormat = 1 (PCM)
+  view.setUint16(22, numChannels, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, byteRate, true);
+  view.setUint16(32, blockAlign, true);
+  view.setUint16(34, bitsPerSample, true);
+  writeString(36, 'data');
+  view.setUint32(40, dataSize, true);
+
+  new Uint8Array(buffer, 44).set(pcmBytes);
+  return new Blob([buffer], { type: 'audio/wav' });
+}
+
+export async function generateTtsMelo(
+  scriptText: string,
+  onKeysUpdated?: (keys: CfKeyEntry[]) => void
+): Promise<{ blob: Blob; mimeType: string; fileName: string }> {
+  const res = await runCfWithRotation(
+    '@cf/myshell-ai/melotts',
+    { prompt: scriptText.trim(), lang: 'en' },
+    onKeysUpdated
+  );
+
+  if (res.responseType === 'binary' && res.blob) {
+    const mimeType = res.contentType.includes('wav') ? 'audio/wav' : 'audio/mpeg';
+    const ext = mimeType === 'audio/wav' ? 'wav' : 'mp3';
+    return { blob: res.blob, mimeType, fileName: `voiceover_melotts.${ext}` };
+  }
+
+  const json = res.json as { result?: { audio?: string } };
+  const audioB64 = json?.result?.audio;
+  if (!audioB64) {
+    throw new Error('MeloTTS did not return audio data.');
+  }
+  const bytes = base64ToUint8Array(audioB64);
+  const blob = new Blob([bytes.buffer as ArrayBuffer], { type: 'audio/mpeg' });
+  return { blob, mimeType: 'audio/mpeg', fileName: 'voiceover_melotts.mp3' };
+}
+
+export async function generateTtsGemini(
+  scriptText: string,
+  voiceName = 'Kore'
+): Promise<{ blob: Blob; mimeType: string; fileName: string }> {
+  const geminiKey = loadGeminiKey();
+  if (!geminiKey) {
+    throw new Error(
+      'Gemini API Key is missing. Add your optional Gemini API Key in "API Keys & Settings" to use Gemini TTS.'
+    );
+  }
+
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(
+    geminiKey
+  )}`;
+
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      contents: [
+        {
+          parts: [
+            {
+              text: `Read the following narration naturally and clearly:\n\n${scriptText.trim()}`,
+            },
+          ],
+        },
+      ],
+      generationConfig: {
+        responseModalities: ['AUDIO'],
+        speechConfig: {
+          voiceConfig: {
+            prebuiltVoiceConfig: { voiceName },
+          },
+        },
+      },
+    }),
+  });
+
+  if (!response.ok) {
+    const errText = await response.text().catch(() => `HTTP ${response.status}`);
+    throw new Error(`Gemini TTS error (${response.status}): ${errText.slice(0, 300)}`);
+  }
+
+  const data = (await response.json()) as {
+    candidates?: Array<{
+      content?: {
+        parts?: Array<{
+          inlineData?: { mimeType?: string; data?: string };
+        }>;
+      };
+    }>;
+  };
+
+  const inline = data.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data)?.inlineData;
+  if (!inline?.data) {
+    throw new Error('Gemini TTS returned no audio payload.');
+  }
+
+  const mime = inline.mimeType || 'audio/L16;rate=24000';
+  const rawBytes = base64ToUint8Array(inline.data);
+
+  if (mime.includes('wav')) {
+    return {
+      blob: new Blob([rawBytes.buffer as ArrayBuffer], { type: 'audio/wav' }),
+      mimeType: 'audio/wav',
+      fileName: 'voiceover_gemini.wav',
+    };
+  }
+
+  if (mime.includes('mp3') || mime.includes('mpeg')) {
+    return {
+      blob: new Blob([rawBytes.buffer as ArrayBuffer], { type: 'audio/mpeg' }),
+      mimeType: 'audio/mpeg',
+      fileName: 'voiceover_gemini.mp3',
+    };
+  }
+
+  // Extract sample rate if specified (e.g. audio/L16;rate=24000)
+  const rateMatch = mime.match(/rate=(\d+)/i);
+  const sampleRate = rateMatch ? Number(rateMatch[1]) : 24000;
+  const wavBlob = pcm16ToWavBlob(rawBytes, sampleRate, 1);
+
+  return {
+    blob: wavBlob,
+    mimeType: 'audio/wav',
+    fileName: 'voiceover_gemini.wav',
+  };
+}
+
+export async function getAudioDurationSeconds(blob: Blob): Promise<number> {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(blob);
+    const audio = new Audio();
+    audio.preload = 'metadata';
+    audio.onloadedmetadata = () => {
+      const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 10;
+      URL.revokeObjectURL(url);
+      resolve(dur);
+    };
+    audio.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve(10);
+    };
+    audio.src = url;
+  });
+}
+
+export async function transcribeAudioWhisper(
+  audioBlob: Blob,
+  onKeysUpdated?: (keys: CfKeyEntry[]) => void
+): Promise<WhisperSegment[]> {
+  const base64Audio = await blobToBase64(audioBlob);
+  const res = await runCfWithRotation(
+    '@cf/openai/whisper-large-v3-turbo',
+    { audio: base64Audio },
+    onKeysUpdated
+  );
+
+  const json = res.json as {
+    result?: {
+      text?: string;
+      segments?: Array<{ start?: number; end?: number; text?: string }>;
+      words?: Array<{ start?: number; end?: number; word?: string }>;
+    };
+  };
+
+  const segments = json?.result?.segments;
+  if (Array.isArray(segments) && segments.length > 0) {
+    return segments
+      .map((s) => ({
+        start: Number(s.start) || 0,
+        end: Number(s.end) || (Number(s.start) || 0) + 3,
+        text: (s.text || '').trim(),
+      }))
+      .filter((s) => s.text.length > 0);
+  }
+
+  const fullText = (json?.result?.text || '').trim();
+  const duration = await getAudioDurationSeconds(audioBlob);
+  if (!fullText) {
+    throw new Error('Whisper transcription returned empty text.');
+  }
+
+  return [{ start: 0, end: duration, text: fullText }];
+}
+
+const CAMERA_MOTIONS: CameraMotion[] = ['zoom_in', 'zoom_out', 'pan_left', 'pan_right'];
+
+function extractJsonArray(rawText: string): unknown[] {
+  const stripped = rawText
+    .replace(/```json\s*/gi, '')
+    .replace(/```\s*/g, '')
+    .trim();
+
+  const startIdx = stripped.indexOf('[');
+  const endIdx = stripped.lastIndexOf(']');
+  if (startIdx === -1 || endIdx === -1 || endIdx <= startIdx) {
+    throw new Error('LLM output did not contain a valid JSON array.');
+  }
+  const slice = stripped.slice(startIdx, endIdx + 1);
+  const parsed = JSON.parse(slice);
+  if (!Array.isArray(parsed) || parsed.length === 0) {
+    throw new Error('Parsed scene array is empty.');
+  }
+  return parsed;
+}
+
+export interface PlanScenesParams {
+  segments: WhisperSegment[];
+  optionalScript: string;
+  aspectRatio: AspectRatio;
+  stylePreset: StylePresetId;
+  customStyle: string;
+  characterLock: string;
+  onKeysUpdated?: (keys: CfKeyEntry[]) => void;
+}
+
+export async function planScenesWithLlm(params: PlanScenesParams): Promise<SceneItem[]> {
+  const preset = STYLE_PRESETS.find((p) => p.id === params.stylePreset) ?? STYLE_PRESETS[0];
+  const styleDesc = [preset.promptSuffix, params.customStyle.trim()].filter(Boolean).join(', ');
+  const charLock = params.characterLock.trim()
+    ? `Character & Theme Lock (MUST appear consistently in every scene): ${params.characterLock.trim()}`
+    : 'No fixed character lock; keep visual continuity across scenes.';
+
+  const systemPrompt = `You are an expert AI film director and storyboard planner.
+Your job is to convert Whisper audio timestamp segments into a tightly synced storyboard of 3 to 7 second visual scenes.
+
+Rules:
+1. Group the narration into natural 3-7 second scenes aligned to audio pauses and segment boundaries. Cover the entire audio timeline from start to finish without gaps.
+2. If narrationText is in Bangla (or any non-English language), preserve the original Bangla/source text in "narrationText", and translate its meaning/context into a vivid, detailed English image-generation prompt in "visualPromptEn".
+3. Apply this exact Visual Style to EVERY "visualPromptEn": ${styleDesc}
+4. ${charLock}
+5. Aspect ratio framing is ${params.aspectRatio}. Compose prompts accordingly (no text, no watermarks, no subtitles in the image).
+6. Alternate "cameraMotion" across scenes using ONLY: "zoom_in", "zoom_out", "pan_left", "pan_right".
+7. Return ONLY a strict JSON array with no markdown or commentary. Each object must have:
+   { "sceneId": number, "startSec": number, "endSec": number, "narrationText": string, "visualPromptEn": string, "cameraMotion": "zoom_in" | "zoom_out" | "pan_left" | "pan_right" }`;
+
+  const userPrompt = JSON.stringify({
+    aspectRatio: params.aspectRatio,
+    optionalReferenceScript: params.optionalScript.trim() || undefined,
+    whisperSegments: params.segments,
+  });
+
+  const modelsToTry = [
+    '@cf/meta/llama-4-scout-17b-16e-instruct',
+    '@cf/zhipuai/glm-4.7-flash',
+  ];
+
+  let lastError: unknown = null;
+
+  for (const model of modelsToTry) {
+    try {
+      const res = await runCfWithRotation(
+        model,
+        {
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userPrompt },
+          ],
+          max_tokens: 4096,
+          temperature: 0.4,
+        },
+        params.onKeysUpdated
+      );
+
+      const json = res.json as {
+        result?: {
+          response?: string;
+          choices?: Array<{ message?: { content?: string } }>;
+        };
+      };
+
+      const rawText =
+        json?.result?.response ||
+        json?.result?.choices?.[0]?.message?.content ||
+        (typeof json?.result === 'string' ? json.result : '');
+
+      if (!rawText) {
+        throw new Error(`${model} returned an empty response.`);
+      }
+
+      const arr = extractJsonArray(rawText) as Array<Record<string, unknown>>;
+      return arr.map((item, idx) => {
+        const rawMotion = String(item.cameraMotion || '');
+        const motion: CameraMotion = CAMERA_MOTIONS.includes(rawMotion as CameraMotion)
+          ? (rawMotion as CameraMotion)
+          : CAMERA_MOTIONS[idx % CAMERA_MOTIONS.length];
+
+        const startSec = Number(item.startSec ?? 0);
+        const endSec = Math.max(startSec + 1, Number(item.endSec ?? startSec + 4));
+
+        return {
+          sceneId: idx + 1,
+          startSec: Number(startSec.toFixed(2)),
+          endSec: Number(endSec.toFixed(2)),
+          narrationText: String(item.narrationText ?? '').trim(),
+          visualPromptEn: String(item.visualPromptEn ?? '').trim(),
+          cameraMotion: motion,
+          status: 'pending' as const,
+        };
+      });
+    } catch (err) {
+      lastError = err;
+    }
+  }
+
+  throw lastError instanceof Error
+    ? lastError
+    : new Error('Scene planning failed on both primary and fallback LLM models.');
+}
+
+export async function generateSceneImage(
+  prompt: string,
+  aspectRatio: AspectRatio,
+  onKeysUpdated?: (keys: CfKeyEntry[]) => void
+): Promise<{ blob: Blob; mimeType: string }> {
+  const width = aspectRatio === '9:16' ? 576 : 1024;
+  const height = aspectRatio === '9:16' ? 1024 : 576;
+
+  const res = await runCfWithRotation(
+    '@cf/black-forest-labs/flux-1-schnell',
+    {
+      prompt,
+      num_steps: 4,
+      width,
+      height,
+    },
+    onKeysUpdated
+  );
+
+  if (res.responseType === 'binary' && res.blob) {
+    return {
+      blob: res.blob,
+      mimeType: res.contentType || 'image/png',
+    };
+  }
+
+  const json = res.json as { result?: { image?: string } };
+  const b64 = json?.result?.image;
+  if (!b64) {
+    throw new Error('FLUX did not return an image.');
+  }
+  const bytes = base64ToUint8Array(b64);
+  const blob = new Blob([bytes.buffer as ArrayBuffer], { type: 'image/png' });
+  return { blob, mimeType: 'image/png' };
+}
+
+export async function generateImagesWithConcurrency(
+  scenes: SceneItem[],
+  aspectRatio: AspectRatio,
+  concurrency = 3,
+  onSceneUpdate: (sceneId: number, patch: Partial<SceneItem>) => void,
+  onKeysUpdated?: (keys: CfKeyEntry[]) => void
+): Promise<void> {
+  let cursor = 0;
+
+  async function worker() {
+    while (cursor < scenes.length) {
+      const idx = cursor++;
+      const scene = scenes[idx];
+      onSceneUpdate(scene.sceneId, { status: 'generating', errorMessage: undefined });
+      try {
+        const { blob, mimeType } = await generateSceneImage(
+          scene.visualPromptEn,
+          aspectRatio,
+          onKeysUpdated
+        );
+        onSceneUpdate(scene.sceneId, {
+          status: 'done',
+          imageBlob: blob,
+          imageMimeType: mimeType,
+          errorMessage: undefined,
+        });
+      } catch (err) {
+        onSceneUpdate(scene.sceneId, {
+          status: 'error',
+          errorMessage: err instanceof Error ? err.message : 'Image generation failed',
+        });
+      }
+    }
+  }
+
+  const workers = Array.from({ length: Math.min(concurrency, scenes.length) }, () => worker());
+  await Promise.all(workers);
+}
