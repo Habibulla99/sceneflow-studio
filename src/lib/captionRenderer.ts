@@ -1,4 +1,5 @@
 import type { CameraMotion, CaptionStyle, SceneItem, WhisperSegment } from '../types';
+import { renderMotionGraphicScene } from './motionGraphics';
 
 export function easeInOutSine(t: number): number {
   const clamped = Math.max(0, Math.min(1, t));
@@ -367,13 +368,46 @@ export interface CompositionFrameOptions {
   t: number;
   totalDuration?: number;
   scenes: SceneItem[];
-  images: HTMLImageElement[];
+  imagesBySceneId: Map<number, HTMLImageElement>;
   transcriptSegments: WhisperSegment[];
   captionStyle: CaptionStyle;
   podcastMode?: boolean;
   rmsEnvelope?: number[];
   fps?: number;
   crossfadeSec?: number;
+}
+
+function drawSceneLayer(
+  ctx: CanvasRenderingContext2D,
+  canvasW: number,
+  canvasH: number,
+  scene: SceneItem,
+  imagesBySceneId: Map<number, HTMLImageElement>,
+  progress: number,
+  t: number,
+  alpha: number,
+  extraScale = 1,
+  extraOffsetX = 0
+): void {
+  if (scene.sceneType === 'motion_graphic') {
+    renderMotionGraphicScene(ctx, canvasW, canvasH, scene, progress, t, alpha);
+    return;
+  }
+
+  const img = imagesBySceneId.get(scene.sceneId);
+  if (img) {
+    drawCoverWithKenBurns(
+      ctx,
+      img,
+      canvasW,
+      canvasH,
+      progress,
+      scene.cameraMotion,
+      alpha,
+      extraScale,
+      extraOffsetX
+    );
+  }
 }
 
 export function renderCompositionFrame(opts: CompositionFrameOptions): void {
@@ -383,7 +417,7 @@ export function renderCompositionFrame(opts: CompositionFrameOptions): void {
     canvasH,
     t,
     scenes,
-    images,
+    imagesBySceneId,
     transcriptSegments,
     captionStyle,
     podcastMode = true,
@@ -395,7 +429,7 @@ export function renderCompositionFrame(opts: CompositionFrameOptions): void {
   ctx.fillStyle = '#09090b';
   ctx.fillRect(0, 0, canvasW, canvasH);
 
-  if (scenes.length === 0 || images.length === 0) return;
+  if (scenes.length === 0) return;
 
   const totalDuration =
     opts.totalDuration ?? Math.max(scenes[scenes.length - 1].endSec, 1);
@@ -416,33 +450,34 @@ export function renderCompositionFrame(opts: CompositionFrameOptions): void {
       ? 1 + 0.06 * (1 - easeOutCubic(timeSinceStart / crossfadeSec))
       : 1;
 
-  if (images[sceneIdx]) {
-    drawCoverWithKenBurns(
-      ctx,
-      images[sceneIdx],
-      canvasW,
-      canvasH,
-      sceneProgress,
-      scene.cameraMotion,
-      1,
-      entryScale,
-      0
-    );
-  }
+  drawSceneLayer(
+    ctx,
+    canvasW,
+    canvasH,
+    scene,
+    imagesBySceneId,
+    sceneProgress,
+    t,
+    1,
+    entryScale,
+    0
+  );
 
   // Smooth 0.4s crossfade + subtle slide into next scene
-  if (sceneIdx + 1 < scenes.length && images[sceneIdx + 1]) {
+  if (sceneIdx + 1 < scenes.length) {
+    const nextScene = scenes[sceneIdx + 1];
     const timeToEnd = scene.endSec - t;
     if (timeToEnd >= 0 && timeToEnd <= crossfadeSec) {
       const fadeProgress = easeInOutSine(1 - timeToEnd / crossfadeSec);
       const slideOffset = canvasW * 0.025 * (1 - fadeProgress);
-      drawCoverWithKenBurns(
+      drawSceneLayer(
         ctx,
-        images[sceneIdx + 1],
         canvasW,
         canvasH,
+        nextScene,
+        imagesBySceneId,
         0,
-        scenes[sceneIdx + 1].cameraMotion,
+        t,
         fadeProgress,
         1.04 - 0.04 * fadeProgress,
         slideOffset

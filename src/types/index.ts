@@ -64,6 +64,24 @@ export type CameraMotion = 'zoom_in' | 'zoom_out' | 'pan_left' | 'pan_right';
 
 export type CaptionStyle = 'bold_pop' | 'highlight_pill' | 'clean_minimal' | 'off';
 
+export type SceneType = 'photo' | 'motion_graphic';
+
+export type MgTemplate =
+  | 'kinetic_title'
+  | 'stat_counter'
+  | 'callout_card'
+  | 'bullet_list'
+  | 'comparison';
+
+export interface MgData {
+  badge?: string;
+  headline?: string;
+  highlightValue?: string;
+  items?: string[];
+  leftLabel?: string;
+  rightLabel?: string;
+}
+
 export type KeyStatus = 'active' | 'exhausted' | 'invalid';
 
 export interface CfKeyEntry {
@@ -86,6 +104,9 @@ export interface SceneItem {
   sceneId: number;
   startSec: number;
   endSec: number;
+  sceneType: SceneType;
+  mgTemplate?: MgTemplate;
+  mgData?: MgData;
   narrationText: string;
   visualPromptEn: string;
   cameraMotion: CameraMotion;

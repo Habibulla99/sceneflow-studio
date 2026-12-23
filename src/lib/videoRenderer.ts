@@ -87,7 +87,7 @@ async function renderWithWebCodecs(params: {
   totalDuration: number;
   totalFrames: number;
   readyScenes: SceneItem[];
-  loadedImages: HTMLImageElement[];
+  imagesBySceneId: Map<number, HTMLImageElement>;
   decodedAudio: AudioBuffer | null;
   rmsEnvelope?: number[];
   options: RenderVideoOptions;
@@ -99,7 +99,7 @@ async function renderWithWebCodecs(params: {
     totalDuration,
     totalFrames,
     readyScenes,
-    loadedImages,
+    imagesBySceneId,
     decodedAudio,
     rmsEnvelope,
     options,
@@ -239,7 +239,7 @@ async function renderWithWebCodecs(params: {
       t,
       totalDuration,
       scenes: readyScenes,
-      images: loadedImages,
+      imagesBySceneId,
       transcriptSegments: options.transcriptSegments,
       captionStyle: options.captionStyle,
       podcastMode: options.podcastMode,
@@ -281,7 +281,7 @@ async function renderWithMediaRecorderFallback(params: {
   fps: number;
   totalDuration: number;
   readyScenes: SceneItem[];
-  loadedImages: HTMLImageElement[];
+  imagesBySceneId: Map<number, HTMLImageElement>;
   decodedAudio: AudioBuffer | null;
   rmsEnvelope?: number[];
   options: RenderVideoOptions;
@@ -292,7 +292,7 @@ async function renderWithMediaRecorderFallback(params: {
     fps,
     totalDuration,
     readyScenes,
-    loadedImages,
+    imagesBySceneId,
     decodedAudio,
     rmsEnvelope,
     options,
@@ -358,7 +358,7 @@ async function renderWithMediaRecorderFallback(params: {
       t,
       totalDuration,
       scenes: readyScenes,
-      images: loadedImages,
+      imagesBySceneId,
       transcriptSegments: options.transcriptSegments,
       captionStyle: options.captionStyle,
       podcastMode: options.podcastMode,
@@ -382,9 +382,11 @@ async function renderWithMediaRecorderFallback(params: {
 }
 
 export async function renderProjectMp4(options: RenderVideoOptions): Promise<RenderedVideoResult> {
-  const readyScenes = options.scenes.filter((s) => Boolean(s.imageBlob));
+  const readyScenes = options.scenes.filter(
+    (s) => s.sceneType === 'motion_graphic' || Boolean(s.imageBlob)
+  );
   if (readyScenes.length === 0) {
-    throw new Error('No generated scene images found to render.');
+    throw new Error('No ready photo or motion graphic scenes found to render.');
   }
 
   const width = options.aspectRatio === '9:16' ? 1080 : 1920;
@@ -406,8 +408,14 @@ export async function renderProjectMp4(options: RenderVideoOptions): Promise<Ren
 
   try {
     options.onProgress(2, 'Loading scene images...');
-    const loadedImages = await Promise.all(
-      readyScenes.map((s) => loadImageFromBlob(s.imageBlob!))
+    const imagesBySceneId = new Map<number, HTMLImageElement>();
+    await Promise.all(
+      readyScenes
+        .filter((s) => s.sceneType !== 'motion_graphic' && s.imageBlob)
+        .map(async (s) => {
+          const img = await loadImageFromBlob(s.imageBlob!);
+          imagesBySceneId.set(s.sceneId, img);
+        })
     );
 
     let decodedAudio: AudioBuffer | null = null;
@@ -438,7 +446,7 @@ export async function renderProjectMp4(options: RenderVideoOptions): Promise<Ren
         totalDuration,
         totalFrames,
         readyScenes,
-        loadedImages,
+        imagesBySceneId,
         decodedAudio,
         rmsEnvelope,
         options,
@@ -455,7 +463,7 @@ export async function renderProjectMp4(options: RenderVideoOptions): Promise<Ren
         fps,
         totalDuration,
         readyScenes,
-        loadedImages,
+        imagesBySceneId,
         decodedAudio,
         rmsEnvelope,
         options,

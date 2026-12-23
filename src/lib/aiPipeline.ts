@@ -3,7 +3,10 @@ import {
   type AspectRatio,
   type CameraMotion,
   type CfKeyEntry,
+  type MgData,
+  type MgTemplate,
   type SceneItem,
+  type SceneType,
   type StylePresetId,
   type WhisperSegment,
 } from '../types';
@@ -251,6 +254,72 @@ export async function transcribeAudioWhisper(
 }
 
 const CAMERA_MOTIONS: CameraMotion[] = ['zoom_in', 'zoom_out', 'pan_left', 'pan_right'];
+const MG_TEMPLATES: MgTemplate[] = [
+  'kinetic_title',
+  'stat_counter',
+  'callout_card',
+  'bullet_list',
+  'comparison',
+];
+
+function normalizeSceneItem(item: Record<string, unknown>, idx: number): SceneItem {
+  const rawMotion = String(item.cameraMotion || '');
+  const motion: CameraMotion = CAMERA_MOTIONS.includes(rawMotion as CameraMotion)
+    ? (rawMotion as CameraMotion)
+    : CAMERA_MOTIONS[idx % CAMERA_MOTIONS.length];
+
+  const startSec = Number(item.startSec ?? 0);
+  const endSec = Math.max(startSec + 1, Number(item.endSec ?? startSec + 4));
+
+  const rawType = String(item.sceneType || '');
+  const sceneType: SceneType =
+    rawType === 'motion_graphic' || rawType === 'photo'
+      ? rawType
+      : item.mgTemplate
+      ? 'motion_graphic'
+      : 'photo';
+
+  const rawTpl = String(item.mgTemplate || '');
+  const mgTemplate: MgTemplate | undefined =
+    sceneType === 'motion_graphic'
+      ? MG_TEMPLATES.includes(rawTpl as MgTemplate)
+        ? (rawTpl as MgTemplate)
+        : MG_TEMPLATES[idx % MG_TEMPLATES.length]
+      : undefined;
+
+  const rawMg = (item.mgData && typeof item.mgData === 'object' ? item.mgData : {}) as Record<
+    string,
+    unknown
+  >;
+  const mgData: MgData | undefined =
+    sceneType === 'motion_graphic'
+      ? {
+          badge: rawMg.badge ? String(rawMg.badge).trim() : undefined,
+          headline: rawMg.headline
+            ? String(rawMg.headline).trim()
+            : String(item.narrationText ?? '').trim(),
+          highlightValue: rawMg.highlightValue ? String(rawMg.highlightValue).trim() : undefined,
+          items: Array.isArray(rawMg.items)
+            ? rawMg.items.map((x) => String(x).trim()).filter(Boolean)
+            : undefined,
+          leftLabel: rawMg.leftLabel ? String(rawMg.leftLabel).trim() : undefined,
+          rightLabel: rawMg.rightLabel ? String(rawMg.rightLabel).trim() : undefined,
+        }
+      : undefined;
+
+  return {
+    sceneId: idx + 1,
+    startSec: Number(startSec.toFixed(2)),
+    endSec: Number(endSec.toFixed(2)),
+    sceneType,
+    mgTemplate,
+    mgData,
+    narrationText: String(item.narrationText ?? '').trim(),
+    visualPromptEn: String(item.visualPromptEn ?? '').trim(),
+    cameraMotion: motion,
+    status: sceneType === 'motion_graphic' ? ('done' as const) : ('pending' as const),
+  };
+}
 
 function extractJsonArray(rawInput: unknown): unknown[] {
   if (Array.isArray(rawInput)) {
@@ -313,18 +382,20 @@ export async function planScenesWithLlm(params: PlanScenesParams): Promise<Scene
     ? `Character & Theme Lock (MUST appear consistently in every scene): ${params.characterLock.trim()}`
     : 'No fixed character lock; keep visual continuity across scenes.';
 
-  const systemPrompt = `You are an expert AI film director and storyboard planner.
-Your job is to convert Whisper audio timestamp segments into a tightly synced storyboard of 3 to 7 second visual scenes.
+  const systemPrompt = `You are an expert AI podcast video director and motion graphics planner.
+Your job is to convert Whisper audio timestamp segments into a tightly synced Hybrid Podcast Reels storyboard of 3 to 7 second scenes.
 
 Rules:
-1. Group the narration into natural 3-7 second scenes aligned to audio pauses and segment boundaries. Cover the entire audio timeline from start to finish without gaps.
-2. If narrationText is in Bangla (or any non-English language), preserve the original Bangla/source text in "narrationText", and translate its meaning/context into a vivid, detailed English image-generation prompt in "visualPromptEn".
-3. Apply this exact Visual Style to EVERY "visualPromptEn": ${styleDesc}
-4. ${charLock}
-5. Aspect ratio framing is ${params.aspectRatio}. Compose prompts accordingly (no text, no watermarks, no subtitles in the image).
-6. Alternate "cameraMotion" across scenes using ONLY: "zoom_in", "zoom_out", "pan_left", "pan_right".
-7. Return ONLY a strict JSON array with no markdown or commentary. Each object must have:
-   { "sceneId": number, "startSec": number, "endSec": number, "narrationText": string, "visualPromptEn": string, "cameraMotion": "zoom_in" | "zoom_out" | "pan_left" | "pan_right" }`;
+1. Group the narration into natural 3-7 second scenes aligned to audio pauses. Cover the entire audio timeline from start to finish without gaps.
+2. HYBRID MIX RULE (STRICT): Only 35-40% of scenes should be "photo" (human/character/story moments) and 60-65% MUST be "motion_graphic" (concepts, numbers, warnings, steps, tips, comparisons, summaries).
+3. For "motion_graphic" scenes:
+   - Choose "mgTemplate" from: "kinetic_title" | "stat_counter" | "callout_card" | "bullet_list" | "comparison". Never use the same mgTemplate twice in a row.
+   - Provide concise "mgData": { "badge"?: string, "headline"?: string, "highlightValue"?: string, "items"?: string[], "leftLabel"?: string, "rightLabel"?: string }.
+   - Keep "narrationText", "headline", "items", "badge", "leftLabel", "rightLabel" in pure Bengali Unicode (বাংলা লিপি) if the audio is Bangla (NEVER Hindi/Devanagari).
+4. For "photo" scenes: write a vivid English image prompt in "visualPromptEn" applying this Visual Style: ${styleDesc}. ${charLock} Aspect ratio ${params.aspectRatio}. No text/watermarks.
+5. Alternate "cameraMotion" across scenes using ONLY: "zoom_in", "zoom_out", "pan_left", "pan_right".
+6. Return ONLY a strict JSON array with no markdown or commentary. Each object must have:
+   { "sceneId": number, "startSec": number, "endSec": number, "sceneType": "photo" | "motion_graphic", "mgTemplate"?: string, "mgData"?: object, "narrationText": string, "visualPromptEn": string, "cameraMotion": "zoom_in" | "zoom_out" | "pan_left" | "pan_right" }`;
 
   const userPrompt = JSON.stringify({
     aspectRatio: params.aspectRatio,
@@ -383,25 +454,7 @@ Rules:
       }
 
       const arr = extractJsonArray(rawOutput) as Array<Record<string, unknown>>;
-      return arr.map((item, idx) => {
-        const rawMotion = String(item.cameraMotion || '');
-        const motion: CameraMotion = CAMERA_MOTIONS.includes(rawMotion as CameraMotion)
-          ? (rawMotion as CameraMotion)
-          : CAMERA_MOTIONS[idx % CAMERA_MOTIONS.length];
-
-        const startSec = Number(item.startSec ?? 0);
-        const endSec = Math.max(startSec + 1, Number(item.endSec ?? startSec + 4));
-
-        return {
-          sceneId: idx + 1,
-          startSec: Number(startSec.toFixed(2)),
-          endSec: Number(endSec.toFixed(2)),
-          narrationText: String(item.narrationText ?? '').trim(),
-          visualPromptEn: String(item.visualPromptEn ?? '').trim(),
-          cameraMotion: motion,
-          status: 'pending' as const,
-        };
-      });
+      return arr.map((item, idx) => normalizeSceneItem(item, idx));
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       console.warn(`[ScenePlanner] ${model} failed:`, msg);
@@ -435,18 +488,19 @@ export async function transcribeAndPlanWithGemini(params: {
 
   const prompt = `Listen carefully to the attached audio (duration ~${durationSec.toFixed(1)}s).
 ${params.optionalScript.trim() ? `Optional reference script: ${params.optionalScript.trim()}\n` : ''}
-Task 1 (Transcription): Transcribe the audio with accurate timestamps. If the audio is in Bangla, write the text strictly in Bengali script (বাংলা) — NEVER use Hindi/Devanagari. If English, write in English.
-Task 2 (Scene Planning): Group the narration into natural 3-7 second visual scenes aligned to audio pauses covering 0 to ${durationSec.toFixed(1)} seconds.
-- For each scene, translate the narration meaning into a vivid, detailed English image-generation prompt in "visualPromptEn".
-- Apply this exact Visual Style to EVERY "visualPromptEn": ${styleDesc}
-- ${charLock}
-- Aspect ratio framing is ${params.aspectRatio}. No text, subtitles, or watermarks in the image.
+Task 1 (Transcription): Transcribe the audio with accurate timestamps. If the audio is in Bangla, write the text strictly in pure Bengali Unicode script (বাংলা লিপি) — NEVER output Hindi/Devanagari. If English, write in English.
+Task 2 (Hybrid Podcast Reels Scene Planning): Group the narration into natural 3-7 second scenes covering 0 to ${durationSec.toFixed(1)} seconds.
+- STRICT HYBRID RATIO: Only 35-40% of scenes should be "photo" (human/character/story moments) and 60-65% MUST be "motion_graphic" (concepts, numbers, warnings, steps, tips, comparisons, summaries).
+- For "motion_graphic" scenes:
+  - Pick "mgTemplate" from: "kinetic_title" | "stat_counter" | "callout_card" | "bullet_list" | "comparison". Avoid two consecutive identical mgTemplate layouts.
+  - Provide concise "mgData": { "badge"?: string, "headline"?: string, "highlightValue"?: string, "items"?: string[], "leftLabel"?: string, "rightLabel"?: string } in pure Bengali Unicode (বাংলা লিপি) for Bangla audio (or English for English audio).
+- For "photo" scenes: write a vivid English image-generation prompt in "visualPromptEn" applying this Visual Style: ${styleDesc}. ${charLock} Aspect ratio ${params.aspectRatio}. No text/subtitles/watermarks.
 - Alternate "cameraMotion" across scenes using ONLY: "zoom_in", "zoom_out", "pan_left", "pan_right".
 
 Return ONLY a strict JSON object with this exact shape:
 {
   "segments": [{ "start": number, "end": number, "text": string }],
-  "scenes": [{ "sceneId": number, "startSec": number, "endSec": number, "narrationText": string, "visualPromptEn": string, "cameraMotion": "zoom_in" | "zoom_out" | "pan_left" | "pan_right" }]
+  "scenes": [{ "sceneId": number, "startSec": number, "endSec": number, "sceneType": "photo" | "motion_graphic", "mgTemplate"?: string, "mgData"?: object, "narrationText": string, "visualPromptEn": string, "cameraMotion": "zoom_in" | "zoom_out" | "pan_left" | "pan_right" }]
 }`;
 
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
@@ -513,25 +567,7 @@ Return ONLY a strict JSON object with this exact shape:
     throw new Error('Gemini 2.5 Flash did not return valid scenes.');
   }
 
-  const scenes: SceneItem[] = parsed.scenes.map((item, idx) => {
-    const rawMotion = String(item.cameraMotion || '');
-    const motion: CameraMotion = CAMERA_MOTIONS.includes(rawMotion as CameraMotion)
-      ? (rawMotion as CameraMotion)
-      : CAMERA_MOTIONS[idx % CAMERA_MOTIONS.length];
-
-    const startSec = Number(item.startSec ?? 0);
-    const endSec = Math.max(startSec + 1, Number(item.endSec ?? startSec + 4));
-
-    return {
-      sceneId: idx + 1,
-      startSec: Number(startSec.toFixed(2)),
-      endSec: Number(endSec.toFixed(2)),
-      narrationText: String(item.narrationText ?? '').trim(),
-      visualPromptEn: String(item.visualPromptEn ?? '').trim(),
-      cameraMotion: motion,
-      status: 'pending' as const,
-    };
-  });
+  const scenes: SceneItem[] = parsed.scenes.map((item, idx) => normalizeSceneItem(item, idx));
 
   const segments: WhisperSegment[] = Array.isArray(parsed.segments) && parsed.segments.length > 0
     ? parsed.segments
@@ -588,12 +624,24 @@ export async function generateImagesWithConcurrency(
   onSceneUpdate: (sceneId: number, patch: Partial<SceneItem>) => void,
   onKeysUpdated?: (keys: CfKeyEntry[]) => void
 ): Promise<void> {
+  // Motion Graphic scenes do not need FLUX image generation — mark done immediately
+  const photoScenes: SceneItem[] = [];
+  for (const sc of scenes) {
+    if (sc.sceneType === 'motion_graphic') {
+      onSceneUpdate(sc.sceneId, { status: 'done', errorMessage: undefined });
+    } else {
+      photoScenes.push(sc);
+    }
+  }
+
+  if (photoScenes.length === 0) return;
+
   let cursor = 0;
 
   async function worker() {
-    while (cursor < scenes.length) {
+    while (cursor < photoScenes.length) {
       const idx = cursor++;
-      const scene = scenes[idx];
+      const scene = photoScenes[idx];
       onSceneUpdate(scene.sceneId, { status: 'generating', errorMessage: undefined });
       try {
         const { blob, mimeType } = await generateSceneImage(
@@ -616,6 +664,6 @@ export async function generateImagesWithConcurrency(
     }
   }
 
-  const workers = Array.from({ length: Math.min(concurrency, scenes.length) }, () => worker());
+  const workers = Array.from({ length: Math.min(concurrency, photoScenes.length) }, () => worker());
   await Promise.all(workers);
 }

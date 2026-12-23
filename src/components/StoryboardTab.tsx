@@ -13,9 +13,16 @@ import {
   Play,
   RefreshCw,
 } from 'lucide-react';
-import type { CameraMotion, CaptionStyle, ProjectRecord, SceneItem } from '../types';
+import type {
+  CameraMotion,
+  CaptionStyle,
+  MgTemplate,
+  ProjectRecord,
+  SceneItem,
+} from '../types';
 import { formatFilenameTimestamp } from '../lib/srt';
 import { computeAudioRmsEnvelope, renderCompositionFrame } from '../lib/captionRenderer';
+import { renderMotionGraphicScene } from '../lib/motionGraphics';
 import { loadImageFromBlob } from '../lib/videoRenderer';
 
 interface StoryboardTabProps {
@@ -55,12 +62,14 @@ const LivePreviewPlayer: React.FC<{
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
-  const [loadedImages, setLoadedImages] = useState<HTMLImageElement[]>([]);
+  const [imagesBySceneId, setImagesBySceneId] = useState<Map<number, HTMLImageElement>>(
+    () => new Map()
+  );
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [rmsEnvelope, setRmsEnvelope] = useState<number[] | undefined>(undefined);
 
   const readyScenes = useMemo(
-    () => project.scenes.filter((s) => Boolean(s.imageBlob)),
+    () => project.scenes.filter((s) => s.sceneType === 'motion_graphic' || Boolean(s.imageBlob)),
     [project.scenes]
   );
 
@@ -105,15 +114,22 @@ const LivePreviewPlayer: React.FC<{
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      if (readyScenes.length === 0) {
-        setLoadedImages([]);
+      const photoScenes = readyScenes.filter((s) => s.sceneType !== 'motion_graphic' && s.imageBlob);
+      if (photoScenes.length === 0) {
+        setImagesBySceneId(new Map());
         return;
       }
       try {
-        const imgs = await Promise.all(readyScenes.map((s) => loadImageFromBlob(s.imageBlob!)));
-        if (!cancelled) setLoadedImages(imgs);
+        const nextMap = new Map<number, HTMLImageElement>();
+        await Promise.all(
+          photoScenes.map(async (s) => {
+            const img = await loadImageFromBlob(s.imageBlob!);
+            nextMap.set(s.sceneId, img);
+          })
+        );
+        if (!cancelled) setImagesBySceneId(nextMap);
       } catch {
-        if (!cancelled) setLoadedImages([]);
+        if (!cancelled) setImagesBySceneId(new Map());
       }
     })();
     return () => {
@@ -135,7 +151,7 @@ const LivePreviewPlayer: React.FC<{
         t,
         totalDuration,
         scenes: readyScenes,
-        images: loadedImages,
+        imagesBySceneId,
         transcriptSegments: project.transcriptSegments,
         captionStyle,
         podcastMode,
@@ -149,7 +165,7 @@ const LivePreviewPlayer: React.FC<{
       previewH,
       totalDuration,
       readyScenes,
-      loadedImages,
+      imagesBySceneId,
       project.transcriptSegments,
       captionStyle,
       podcastMode,
@@ -296,6 +312,14 @@ const LivePreviewPlayer: React.FC<{
   );
 };
 
+const MG_TEMPLATE_LABELS: Record<MgTemplate, string> = {
+  kinetic_title: 'Kinetic Title',
+  stat_counter: 'Stat Counter',
+  callout_card: 'Callout Card',
+  bullet_list: 'Bullet List',
+  comparison: 'Comparison',
+};
+
 const SceneCard: React.FC<{
   scene: SceneItem;
   aspectRatio: '9:16' | '16:9';
@@ -304,6 +328,7 @@ const SceneCard: React.FC<{
   onReplaceSceneImage: (sceneId: number, file: File) => void;
 }> = ({ scene, aspectRatio, onUpdateScene, onRegenerateScene, onReplaceSceneImage }) => {
   const [imgUrl, setImgUrl] = useState<string | null>(null);
+  const mgCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
     if (!scene.imageBlob) {
@@ -315,9 +340,41 @@ const SceneCard: React.FC<{
     return () => URL.revokeObjectURL(url);
   }, [scene.imageBlob]);
 
+  useEffect(() => {
+    if (scene.sceneType !== 'motion_graphic') return;
+    const canvas = mgCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    renderMotionGraphicScene(ctx, canvas.width, canvas.height, scene, 0.78, 1.5, 1);
+  }, [scene]);
+
   const timeRange = `${formatFilenameTimestamp(scene.startSec).replace('-', ':')} → ${formatFilenameTimestamp(
     scene.endSec
   ).replace('-', ':')}`;
+
+  const isMg = scene.sceneType === 'motion_graphic';
+  const modeSelectValue = isMg ? `mg:${scene.mgTemplate || 'kinetic_title'}` : 'photo';
+
+  const handleModeChange = (val: string) => {
+    if (val === 'photo') {
+      onUpdateScene(scene.sceneId, {
+        sceneType: 'photo',
+        status: scene.imageBlob ? 'done' : 'pending',
+      });
+    } else if (val.startsWith('mg:')) {
+      const tpl = val.slice(3) as MgTemplate;
+      onUpdateScene(scene.sceneId, {
+        sceneType: 'motion_graphic',
+        mgTemplate: tpl,
+        mgData: scene.mgData ?? {
+          badge: 'INSIGHT',
+          headline: scene.narrationText,
+        },
+        status: 'done',
+      });
+    }
+  };
 
   return (
     <div className="flex flex-col rounded-xl border border-zinc-800 bg-zinc-900/70 overflow-hidden">
@@ -326,7 +383,14 @@ const SceneCard: React.FC<{
           aspectRatio === '9:16' ? 'aspect-[9/16] max-h-80' : 'aspect-video'
         }`}
       >
-        {imgUrl ? (
+        {isMg ? (
+          <canvas
+            ref={mgCanvasRef}
+            width={aspectRatio === '9:16' ? 360 : 640}
+            height={aspectRatio === '9:16' ? 640 : 360}
+            className="h-full w-full object-cover"
+          />
+        ) : imgUrl ? (
           <img
             src={imgUrl}
             alt={`Scene ${scene.sceneId}`}
@@ -345,12 +409,12 @@ const SceneCard: React.FC<{
                 <span className="text-red-300">{scene.errorMessage || 'Generation failed'}</span>
               </>
             ) : (
-              <span>No image yet</span>
+              <span>No image yet — click Regen</span>
             )}
           </div>
         )}
 
-        {scene.status === 'generating' && imgUrl && (
+        {scene.status === 'generating' && imgUrl && !isMg && (
           <div className="absolute inset-0 flex items-center justify-center bg-zinc-950/70 backdrop-blur-xs">
             <Loader2 className="h-7 w-7 animate-spin text-violet-400" />
           </div>
@@ -360,9 +424,37 @@ const SceneCard: React.FC<{
           <span>#{String(scene.sceneId).padStart(2, '0')}</span>
           <span className="text-zinc-400 font-normal">{timeRange}</span>
         </div>
+
+        <div
+          className={`absolute top-2.5 right-2.5 rounded-md px-2 py-0.5 text-[10px] font-semibold backdrop-blur-xs ${
+            isMg
+              ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-500/40'
+              : 'bg-violet-500/20 text-violet-200 border border-violet-500/40'
+          }`}
+        >
+          {isMg ? `MG: ${MG_TEMPLATE_LABELS[scene.mgTemplate || 'kinetic_title']}` : 'Photo'}
+        </div>
       </div>
 
       <div className="flex flex-1 flex-col gap-3 p-4">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+            Scene Type
+          </span>
+          <select
+            value={modeSelectValue}
+            onChange={(e) => handleModeChange(e.target.value)}
+            className="rounded-lg border border-zinc-800 bg-zinc-950 px-2 py-1 text-xs text-zinc-200 focus:border-violet-500 focus:outline-none"
+          >
+            <option value="photo">Photo (FLUX AI)</option>
+            <option value="mg:kinetic_title">MG: Kinetic Title</option>
+            <option value="mg:stat_counter">MG: Stat Counter</option>
+            <option value="mg:callout_card">MG: Callout Card</option>
+            <option value="mg:bullet_list">MG: Bullet List</option>
+            <option value="mg:comparison">MG: Comparison</option>
+          </select>
+        </div>
+
         <div>
           <span className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
             Narration
@@ -372,64 +464,130 @@ const SceneCard: React.FC<{
           </p>
         </div>
 
-        <div className="flex-1">
-          <label className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
-            Visual Prompt (English)
-          </label>
-          <textarea
-            rows={3}
-            value={scene.visualPromptEn}
-            onChange={(e) => onUpdateScene(scene.sceneId, { visualPromptEn: e.target.value })}
-            className="mt-1 w-full rounded-lg border border-zinc-800 bg-zinc-950 p-2 text-xs text-zinc-200 focus:border-violet-500 focus:outline-none"
-          />
-        </div>
-
-        <div className="flex items-center justify-between gap-2">
-          <select
-            value={scene.cameraMotion}
-            onChange={(e) =>
-              onUpdateScene(scene.sceneId, { cameraMotion: e.target.value as CameraMotion })
-            }
-            className="rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 focus:border-violet-500 focus:outline-none"
-          >
-            <option value="zoom_in">Zoom In</option>
-            <option value="zoom_out">Zoom Out</option>
-            <option value="pan_left">Pan Left</option>
-            <option value="pan_right">Pan Right</option>
-          </select>
-
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              disabled={scene.status === 'generating'}
-              onClick={() => onRegenerateScene(scene.sceneId)}
-              title="Regenerate Scene Image"
-              className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700 disabled:opacity-50"
-            >
-              <RefreshCw
-                className={`h-3.5 w-3.5 ${scene.status === 'generating' ? 'animate-spin' : ''}`}
-              />
-              Regen
-            </button>
-
-            <label
-              title="Upload Custom Image"
-              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700"
-            >
-              <ImagePlus className="h-3.5 w-3.5" />
-              Replace
+        {isMg ? (
+          <div className="flex-1 space-y-2">
+            <div className="grid grid-cols-2 gap-2">
               <input
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) onReplaceSceneImage(scene.sceneId, file);
-                }}
-                className="hidden"
+                type="text"
+                value={scene.mgData?.badge ?? ''}
+                onChange={(e) =>
+                  onUpdateScene(scene.sceneId, {
+                    mgData: { ...scene.mgData, badge: e.target.value },
+                  })
+                }
+                placeholder="Badge (e.g. PRO TIP)"
+                className="rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 focus:border-cyan-500 focus:outline-none"
               />
-            </label>
+              {scene.mgTemplate === 'stat_counter' && (
+                <input
+                  type="text"
+                  value={scene.mgData?.highlightValue ?? ''}
+                  onChange={(e) =>
+                    onUpdateScene(scene.sceneId, {
+                      mgData: { ...scene.mgData, highlightValue: e.target.value },
+                    })
+                  }
+                  placeholder="Stat (e.g. 95%)"
+                  className="rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-cyan-300 font-semibold focus:border-cyan-500 focus:outline-none"
+                />
+              )}
+            </div>
+
+            <textarea
+              rows={2}
+              value={scene.mgData?.headline ?? ''}
+              onChange={(e) =>
+                onUpdateScene(scene.sceneId, {
+                  mgData: { ...scene.mgData, headline: e.target.value },
+                })
+              }
+              placeholder="Headline / Key takeaway..."
+              className="w-full rounded-lg border border-zinc-800 bg-zinc-950 p-2 text-xs text-zinc-200 focus:border-cyan-500 focus:outline-none"
+            />
+
+            {(scene.mgTemplate === 'bullet_list' || scene.mgTemplate === 'comparison') && (
+              <textarea
+                rows={2}
+                value={(scene.mgData?.items || []).join('\n')}
+                onChange={(e) =>
+                  onUpdateScene(scene.sceneId, {
+                    mgData: {
+                      ...scene.mgData,
+                      items: e.target.value.split('\n').map((s) => s.trim()),
+                    },
+                  })
+                }
+                placeholder={
+                  scene.mgTemplate === 'comparison'
+                    ? 'Line 1: Before / Bad\nLine 2: After / Good'
+                    : 'One bullet per line (max 3)'
+                }
+                className="w-full rounded-lg border border-zinc-800 bg-zinc-950 p-2 text-xs text-zinc-200 focus:border-cyan-500 focus:outline-none"
+              />
+            )}
           </div>
-        </div>
+        ) : (
+          <>
+            <div className="flex-1">
+              <label className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+                Visual Prompt (English)
+              </label>
+              <textarea
+                rows={3}
+                value={scene.visualPromptEn}
+                onChange={(e) => onUpdateScene(scene.sceneId, { visualPromptEn: e.target.value })}
+                className="mt-1 w-full rounded-lg border border-zinc-800 bg-zinc-950 p-2 text-xs text-zinc-200 focus:border-violet-500 focus:outline-none"
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <select
+                value={scene.cameraMotion}
+                onChange={(e) =>
+                  onUpdateScene(scene.sceneId, { cameraMotion: e.target.value as CameraMotion })
+                }
+                className="rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 focus:border-violet-500 focus:outline-none"
+              >
+                <option value="zoom_in">Zoom In</option>
+                <option value="zoom_out">Zoom Out</option>
+                <option value="pan_left">Pan Left</option>
+                <option value="pan_right">Pan Right</option>
+              </select>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={scene.status === 'generating'}
+                  onClick={() => onRegenerateScene(scene.sceneId)}
+                  title="Regenerate Scene Image"
+                  className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700 disabled:opacity-50"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${scene.status === 'generating' ? 'animate-spin' : ''}`}
+                  />
+                  Regen
+                </button>
+
+                <label
+                  title="Upload Custom Image"
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700"
+                >
+                  <ImagePlus className="h-3.5 w-3.5" />
+                  Replace
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) onReplaceSceneImage(scene.sceneId, file);
+                    }}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );
@@ -453,7 +611,9 @@ export const StoryboardTab: React.FC<StoryboardTabProps> = ({
   isSavingDrive,
 }) => {
   const readyCount = useMemo(
-    () => project.scenes.filter((s) => Boolean(s.imageBlob)).length,
+    () =>
+      project.scenes.filter((s) => s.sceneType === 'motion_graphic' || Boolean(s.imageBlob))
+        .length,
     [project.scenes]
   );
 
