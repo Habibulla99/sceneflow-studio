@@ -391,8 +391,8 @@ function enforceHumanSceneCap(scenes: SceneItem[]): SceneItem[] {
         sceneType: 'motion_graphic',
         mgTemplate: tpl,
         mgData: {
-          badge: 'KEY INSIGHT',
-          headline: scene.narrationText || 'Key Takeaway',
+          badge: 'INSIGHT',
+          headline: 'KEY FOCUS',
         },
         narrationText: scene.narrationText,
         visualPromptEn: scene.visualPromptEn,
@@ -504,8 +504,9 @@ Rules:
      * "warning_alert", "pyramid_hierarchy", "chapter_stamp", "stat_counter", "bar_chart",
      * "myth_vs_fact", "timeline_flow", "quote_pull", "spotlight_word", "bullet_list", "comparison", "callout_card", "kinetic_title".
    - Never use the same mgTemplate twice in a row.
-   - Provide concise "mgData": { "badge"?: string, "headline"?: string, "highlightValue"?: string, "items"?: string[], "chartValues"?: number[], "leftLabel"?: string, "rightLabel"?: string }.
-   - Keep "narrationText", "headline", "items", "badge", "leftLabel", "rightLabel" in pure Bengali Unicode (বাংলা লিপি) if the audio is Bangla (NEVER Hindi/Devanagari).
+   - STRICT LANGUAGE & LENGTH RULE FOR MOTION GRAPHICS:
+     * Keep "narrationText" in pure Bengali Unicode (বাংলা লিপি) for Bangla audio so bottom subtitles are 100% Bengali.
+     * Inside "mgData" (badge, headline, highlightValue, items, leftLabel, rightLabel), use ONLY SHORT, CRISP ENGLISH (1-3 WORDS MAX, e.g., "HIGH RISK", "GROWTH", "STEP 01", "STRATEGY", "CONTROL", "TARGET", "FOCUS"). NEVER put long sentences or Bengali text inside mgData.
 4. For "photo" scenes: write a vivid English image prompt in "visualPromptEn" applying this Visual Style: ${styleDesc}. ${charLock} Aspect ratio ${params.aspectRatio}. No text/watermarks.
 5. Alternate "cameraMotion" across scenes using ONLY: "zoom_in", "zoom_out", "pan_left", "pan_right".
 6. Return ONLY a strict JSON array with no markdown or commentary. Each object must have:
@@ -799,7 +800,8 @@ Task 2 (Hybrid Podcast Reels Scene Planning): Group the narration into natural 3
 - Strongly bias motion graphic templates toward: ${preferredList.join(', ')}.
 - For "motion_graphic" scenes:
   - Pick "mgTemplate" from these 24 templates: "kinetic_title" | "stat_counter" | "callout_card" | "bullet_list" | "comparison" | "timeline_flow" | "bar_chart" | "quote_pull" | "myth_vs_fact" | "spotlight_word" | "line_graph" | "donut_breakdown" | "checklist_reveal" | "headline_highlight" | "dual_metric" | "warning_alert" | "pyramid_hierarchy" | "chapter_stamp" | "sales_funnel" | "location_pin_card" | "swot_matrix" | "lesson_framework" | "impact_counter" | "editorial_breaking". Avoid two consecutive identical mgTemplate layouts.
-  - Provide concise "mgData": { "badge"?: string, "headline"?: string, "highlightValue"?: string, "items"?: string[], "chartValues"?: number[], "leftLabel"?: string, "rightLabel"?: string } in pure Bengali Unicode (বাংলা লিপি) for Bangla audio (or English for English audio).
+  - Provide concise "mgData": { "badge"?: string, "headline"?: string, "highlightValue"?: string, "items"?: string[], "chartValues"?: number[], "leftLabel"?: string, "rightLabel"?: string }.
+  - STRICT LANGUAGE & LENGTH RULE FOR MOTION GRAPHICS: "narrationText" and "segments[].text" MUST be pure Bengali Unicode (বাংলা লিপি) for Bangla audio. Inside "mgData" (badge, headline, highlightValue, items, leftLabel, rightLabel), use ONLY SHORT, CRISP ENGLISH (1-3 WORDS MAX, e.g., "HIGH RISK", "GROWTH", "STEP 01", "STRATEGY", "CONTROL", "TARGET", "FOCUS"). NEVER put long sentences or Bengali text inside mgData.
 - For "photo" scenes: write a vivid English image-generation prompt in "visualPromptEn" applying this Visual Style: ${styleDesc}. ${charLock} Aspect ratio ${params.aspectRatio}. No text/subtitles/watermarks.
 - Alternate "cameraMotion" across scenes using ONLY: "zoom_in", "zoom_out", "pan_left", "pan_right".
 

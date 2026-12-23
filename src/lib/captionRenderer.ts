@@ -118,14 +118,14 @@ export function drawCoverWithKenBurns(
   const x = (canvasW - drawW) / 2 + offsetX + extraOffsetX;
   const y = (canvasH - drawH) / 2;
 
-  // Warm luxury contrast grade on photo scenes
-  ctx.filter = 'contrast(1.06) saturate(0.92) sepia(0.06)';
+  // Clean dark studio contrast grade on photo scenes (zero sepia/amber tint)
+  ctx.filter = 'contrast(1.06) saturate(0.95)';
   ctx.drawImage(img, x, y, drawW, drawH);
   ctx.filter = 'none';
 
-  // Subtle theme accent edge framing on photo B-roll
+  // Subtle gray hairline edge framing on photo B-roll
   const inset = Math.round(Math.min(canvasW, canvasH) * 0.025);
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.10)';
   ctx.lineWidth = 1;
   ctx.strokeRect(inset, inset, canvasW - inset * 2, canvasH - inset * 2);
   ctx.restore();
@@ -177,7 +177,7 @@ function drawFloatingParticles(
     const radius = (canvasW * 0.0028) * (0.7 + (i % 3) * 0.45);
     const alpha = 0.14 + 0.14 * Math.sin(t * 1.4 + i);
 
-    ctx.fillStyle = `rgba(228, 228, 255, ${alpha.toFixed(3)})`;
+    ctx.fillStyle = i % 2 === 0 ? `rgba(56, 189, 248, ${alpha.toFixed(3)})` : `rgba(16, 185, 129, ${alpha.toFixed(3)})`;
     ctx.beginPath();
     ctx.arc(px, py, radius, 0, Math.PI * 2);
     ctx.fill();
@@ -190,14 +190,17 @@ function drawTopProgressBar(
   canvasW: number,
   _canvasH: number,
   progress: number,
-  theme: ColorTheme
+  _theme: ColorTheme
 ): void {
   ctx.save();
   const barH = 2;
   ctx.fillStyle = 'rgba(255, 255, 255, 0.10)';
   ctx.fillRect(0, 0, canvasW, barH);
 
-  ctx.fillStyle = theme.accent;
+  const grad = ctx.createLinearGradient(0, 0, canvasW, 0);
+  grad.addColorStop(0, '#3B82F6');
+  grad.addColorStop(1, '#10B981');
+  ctx.fillStyle = grad;
   ctx.fillRect(0, 0, canvasW * Math.max(0, Math.min(1, progress)), barH);
   ctx.restore();
 }
@@ -208,7 +211,7 @@ function drawAudioWaveform(
   canvasH: number,
   t: number,
   energy: number,
-  theme: ColorTheme
+  _theme: ColorTheme
 ): void {
   ctx.save();
   const barCount = 32;
@@ -230,7 +233,8 @@ function drawAudioWaveform(
     const x = startX + i * (barW + gap);
     const y = centerY - h / 2;
 
-    ctx.fillStyle = rgba(theme.accent, i % 2 === 0 ? 0.85 : 0.62);
+    ctx.fillStyle =
+      i % 2 === 0 ? 'rgba(56, 189, 248, 0.85)' : 'rgba(16, 185, 129, 0.78)';
     ctx.beginPath();
     ctx.roundRect(x, y, barW, h, barW / 2);
     ctx.fill();
@@ -375,8 +379,8 @@ export function drawReelsCaption(
       if (style === 'highlight_pill' && isActive) {
         const pillPadX = baseFontSize * 0.2;
         const pillPadY = baseFontSize * 0.14;
-        ctx.fillStyle = rgba(theme.accent, 0.22);
-        ctx.strokeStyle = rgba(theme.accent, 0.55);
+        ctx.fillStyle = rgba(theme.blue, 0.26);
+        ctx.strokeStyle = rgba(theme.blueLight, 0.65);
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.roundRect(
@@ -399,10 +403,10 @@ export function drawReelsCaption(
         ctx.shadowBlur = baseFontSize * 0.25;
         ctx.shadowOffsetY = baseFontSize * 0.06;
         ctx.strokeText(item.word, -item.width / 2, 0);
-        ctx.fillStyle = isActive ? theme.accent : theme.ivory;
+        ctx.fillStyle = isActive ? theme.blueLight : theme.white;
         ctx.fillText(item.word, -item.width / 2, 0);
       } else {
-        ctx.fillStyle = isActive ? theme.accent : theme.ivory;
+        ctx.fillStyle = isActive ? theme.greenLight : theme.white;
         ctx.fillText(item.word, -item.width / 2, 0);
       }
 
