@@ -1,5 +1,17 @@
-import type { CameraMotion, CaptionStyle, SceneItem, WhisperSegment } from '../types';
-import { renderMotionGraphicScene } from './motionGraphics';
+import type {
+  CameraMotion,
+  CaptionStyle,
+  SceneItem,
+  StylePresetId,
+  WhisperSegment,
+} from '../types';
+import {
+  easeOutBack,
+  getColorTheme,
+  renderMotionGraphicScene,
+  rgba,
+  type ColorTheme,
+} from './motionGraphics';
 
 export function easeInOutSine(t: number): number {
   const clamped = Math.max(0, Math.min(1, t));
@@ -109,9 +121,9 @@ export function drawCoverWithKenBurns(
   ctx.drawImage(img, x, y, drawW, drawH);
   ctx.filter = 'none';
 
-  // Subtle champagne edge framing on photo B-roll
+  // Subtle theme accent edge framing on photo B-roll
   const inset = Math.round(Math.min(canvasW, canvasH) * 0.025);
-  ctx.strokeStyle = 'rgba(212, 175, 55, 0.22)';
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
   ctx.lineWidth = 1;
   ctx.strokeRect(inset, inset, canvasW - inset * 2, canvasH - inset * 2);
   ctx.restore();
@@ -175,17 +187,15 @@ function drawTopProgressBar(
   ctx: CanvasRenderingContext2D,
   canvasW: number,
   _canvasH: number,
-  progress: number
+  progress: number,
+  theme: ColorTheme
 ): void {
   ctx.save();
-  const barH = 2; // Whisper-thin 2px champagne-gold hairline
+  const barH = 2;
   ctx.fillStyle = 'rgba(255, 255, 255, 0.10)';
   ctx.fillRect(0, 0, canvasW, barH);
 
-  const grad = ctx.createLinearGradient(0, 0, canvasW, 0);
-  grad.addColorStop(0, '#D4AF37');
-  grad.addColorStop(1, '#E2C275');
-  ctx.fillStyle = grad;
+  ctx.fillStyle = theme.accent;
   ctx.fillRect(0, 0, canvasW * Math.max(0, Math.min(1, progress)), barH);
   ctx.restore();
 }
@@ -195,7 +205,8 @@ function drawAudioWaveform(
   canvasW: number,
   canvasH: number,
   t: number,
-  energy: number
+  energy: number,
+  theme: ColorTheme
 ): void {
   ctx.save();
   const barCount = 32;
@@ -217,8 +228,7 @@ function drawAudioWaveform(
     const x = startX + i * (barW + gap);
     const y = centerY - h / 2;
 
-    ctx.fillStyle =
-      i % 2 === 0 ? 'rgba(212, 175, 55, 0.85)' : 'rgba(226, 194, 117, 0.65)';
+    ctx.fillStyle = rgba(theme.accent, i % 2 === 0 ? 0.85 : 0.62);
     ctx.beginPath();
     ctx.roundRect(x, y, barW, h, barW / 2);
     ctx.fill();
@@ -244,11 +254,13 @@ export function drawReelsCaption(
   segEnd: number,
   canvasW: number,
   canvasH: number,
-  style: CaptionStyle
+  style: CaptionStyle,
+  stylePreset?: StylePresetId
 ): void {
   if (style === 'off' || !text.trim()) return;
 
-  const chunks = splitIntoWordChunks(text, 4);
+  const theme = getColorTheme(stylePreset);
+  const chunks = splitIntoWordChunks(text, 5);
   if (chunks.length === 0) return;
 
   const totalDur = Math.max(0.4, segEnd - segStart);
@@ -264,111 +276,135 @@ export function drawReelsCaption(
   );
   const wordLocalProgress = chunkLocalProgress * activeChunk.length - activeWordIdx;
 
-  const bounce = 1 + 0.14 * Math.sin(Math.min(1, wordLocalProgress) * Math.PI);
+  // Smooth micro-scale pop: 1.00 -> 1.09 -> 1.04 via easeOutBack
+  const popCurve = easeOutBack(Math.min(1, wordLocalProgress * 1.8));
+  const activeScale = 1 + 0.06 * popCurve;
 
   ctx.save();
   const isVertical = canvasW < canvasH;
   const baseFontSize =
     style === 'bold_pop'
-      ? Math.round(canvasW * (isVertical ? 0.058 : 0.036))
-      : Math.round(canvasW * (isVertical ? 0.048 : 0.03));
+      ? Math.round(canvasW * (isVertical ? 0.054 : 0.034))
+      : Math.round(canvasW * (isVertical ? 0.046 : 0.029));
 
-  ctx.font = `800 ${baseFontSize}px "Hind Siliguri", "Inter", sans-serif`;
+  ctx.font = `700 ${baseFontSize}px "Hind Siliguri", "Inter", sans-serif`;
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
 
+  const maxLineW = canvasW * 0.82; // Never exceed 82% canvas width
   const spaceW = ctx.measureText(' ').width * 1.15;
-  const wordWidths = activeChunk.map((w) => ctx.measureText(w).width);
-  const totalWidth =
-    wordWidths.reduce((sum, w) => sum + w, 0) + spaceW * Math.max(0, activeChunk.length - 1);
 
-  const maxAllowedW = canvasW * 0.88;
-  const fitScale = totalWidth > maxAllowedW ? maxAllowedW / totalWidth : 1;
-  const effectiveFontSize = Math.round(baseFontSize * fitScale);
+  // Auto-wrap into max 2 short lines
+  interface WordLayout {
+    word: string;
+    idx: number;
+    width: number;
+    line: number;
+  }
+  const layouts: WordLayout[] = [];
+  let lineIdx = 0;
+  let lineW = 0;
 
-  ctx.font = `800 ${effectiveFontSize}px "Hind Siliguri", "Inter", sans-serif`;
-  const scaledSpaceW = ctx.measureText(' ').width * 1.15;
-  const scaledWidths = activeChunk.map((w) => ctx.measureText(w).width);
-  const scaledTotalW =
-    scaledWidths.reduce((sum, w) => sum + w, 0) +
-    scaledSpaceW * Math.max(0, activeChunk.length - 1);
+  for (let i = 0; i < activeChunk.length; i++) {
+    const w = activeChunk[i];
+    const wWidth = ctx.measureText(w).width;
+    if (i > 0 && lineW + spaceW + wWidth > maxLineW && lineIdx === 0) {
+      lineIdx = 1;
+      lineW = wWidth;
+    } else {
+      lineW += (lineW > 0 ? spaceW : 0) + wWidth;
+    }
+    layouts.push({ word: w, idx: i, width: wWidth, line: lineIdx });
+  }
 
+  const lineCount = lineIdx + 1;
+  const lineH = baseFontSize * 1.38;
+  const lineWidths = [0, 0];
+  for (let l = 0; l < lineCount; l++) {
+    const row = layouts.filter((item) => item.line === l);
+    lineWidths[l] =
+      row.reduce((s, r) => s + r.width, 0) + spaceW * Math.max(0, row.length - 1);
+  }
+  const widestLine = Math.max(...lineWidths);
   const anchorY = isVertical ? canvasH * 0.745 : canvasH * 0.79;
-  const startX = (canvasW - scaledTotalW) / 2;
 
   if (style === 'highlight_pill' || style === 'clean_minimal') {
-    const padX = effectiveFontSize * 0.55;
-    const padY = effectiveFontSize * 0.36;
-    const boxW = scaledTotalW + padX * 2;
-    const boxH = effectiveFontSize * 1.38 + padY * 2;
+    const padX = baseFontSize * 0.55;
+    const padY = baseFontSize * 0.34;
+    const boxW = Math.min(canvasW * 0.9, widestLine + padX * 2);
+    const boxH = lineCount * lineH + padY * 2;
     const boxX = (canvasW - boxW) / 2;
     const boxY = anchorY - boxH / 2;
 
     ctx.fillStyle =
-      style === 'highlight_pill' ? 'rgba(9, 9, 11, 0.78)' : 'rgba(9, 9, 11, 0.62)';
+      style === 'highlight_pill' ? rgba(theme.bgDeep, 0.78) : rgba(theme.bgDeep, 0.62);
     ctx.beginPath();
-    ctx.roundRect(boxX, boxY, boxW, boxH, effectiveFontSize * 0.34);
+    ctx.roundRect(boxX, boxY, boxW, boxH, baseFontSize * 0.34);
     ctx.fill();
 
     if (style === 'highlight_pill') {
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+      ctx.strokeStyle = theme.glassBorder;
       ctx.lineWidth = 1;
       ctx.stroke();
     }
   }
 
-  let cursorX = startX;
-  for (let i = 0; i < activeChunk.length; i++) {
-    const word = activeChunk[i];
-    const wWidth = scaledWidths[i];
-    const isActive = i === activeWordIdx;
+  for (let l = 0; l < lineCount; l++) {
+    const row = layouts.filter((item) => item.line === l);
+    const rowY = anchorY + (l - (lineCount - 1) / 2) * lineH;
+    let cursorX = (canvasW - lineWidths[l]) / 2;
 
-    ctx.save();
-    const wordCenterX = cursorX + wWidth / 2;
-    ctx.translate(wordCenterX, anchorY);
-    if (isActive && style !== 'clean_minimal') {
-      ctx.scale(bounce, bounce);
+    for (const item of row) {
+      const isActive = item.idx === activeWordIdx;
+      const isUpcoming = item.idx > activeWordIdx;
+
+      ctx.save();
+      const wordCenterX = cursorX + item.width / 2;
+      ctx.translate(wordCenterX, rowY);
+      if (isActive && style !== 'clean_minimal') {
+        ctx.scale(activeScale, activeScale);
+      }
+
+      // Upcoming words softly dimmed (0.58 opacity) so viewer's eye locks on active beat
+      ctx.globalAlpha = isUpcoming ? 0.58 : 1;
+
+      if (style === 'highlight_pill' && isActive) {
+        const pillPadX = baseFontSize * 0.2;
+        const pillPadY = baseFontSize * 0.14;
+        ctx.fillStyle = rgba(theme.accent, 0.22);
+        ctx.strokeStyle = rgba(theme.accent, 0.55);
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect(
+          -item.width / 2 - pillPadX,
+          -baseFontSize * 0.62 - pillPadY * 0.3,
+          item.width + pillPadX * 2,
+          baseFontSize * 1.24 + pillPadY * 0.6,
+          baseFontSize * 0.2
+        );
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      if (style === 'bold_pop') {
+        ctx.lineJoin = 'round';
+        ctx.miterLimit = 2;
+        ctx.strokeStyle = rgba(theme.bgDeep, 0.92);
+        ctx.lineWidth = Math.max(3.5, baseFontSize * 0.14);
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
+        ctx.shadowBlur = baseFontSize * 0.25;
+        ctx.shadowOffsetY = baseFontSize * 0.06;
+        ctx.strokeText(item.word, -item.width / 2, 0);
+        ctx.fillStyle = isActive ? theme.accent : theme.ivory;
+        ctx.fillText(item.word, -item.width / 2, 0);
+      } else {
+        ctx.fillStyle = isActive ? theme.accent : theme.ivory;
+        ctx.fillText(item.word, -item.width / 2, 0);
+      }
+
+      ctx.restore();
+      cursorX += item.width + spaceW;
     }
-
-    if (style === 'highlight_pill' && isActive) {
-      const pillPadX = effectiveFontSize * 0.2;
-      const pillPadY = effectiveFontSize * 0.16;
-      ctx.fillStyle = 'rgba(212, 175, 55, 0.25)';
-      ctx.strokeStyle = 'rgba(212, 175, 55, 0.6)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.roundRect(
-        -wWidth / 2 - pillPadX,
-        -effectiveFontSize * 0.62 - pillPadY * 0.3,
-        wWidth + pillPadX * 2,
-        effectiveFontSize * 1.24 + pillPadY * 0.6,
-        effectiveFontSize * 0.2
-      );
-      ctx.fill();
-      ctx.stroke();
-    }
-
-    if (style === 'bold_pop') {
-      ctx.lineJoin = 'round';
-      ctx.miterLimit = 2;
-      ctx.strokeStyle = 'rgba(9, 9, 11, 0.92)';
-      ctx.lineWidth = Math.max(3.5, effectiveFontSize * 0.14);
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
-      ctx.shadowBlur = effectiveFontSize * 0.25;
-      ctx.shadowOffsetY = effectiveFontSize * 0.06;
-      ctx.strokeText(word, -wWidth / 2, 0);
-      ctx.fillStyle = isActive ? '#E2C275' : '#F5F2EB';
-      ctx.fillText(word, -wWidth / 2, 0);
-    } else if (style === 'highlight_pill') {
-      ctx.fillStyle = isActive ? '#E2C275' : '#F5F2EB';
-      ctx.fillText(word, -wWidth / 2, 0);
-    } else {
-      ctx.fillStyle = isActive ? '#E2C275' : '#F5F2EB';
-      ctx.fillText(word, -wWidth / 2, 0);
-    }
-
-    ctx.restore();
-    cursorX += wWidth + scaledSpaceW;
   }
 
   ctx.restore();
@@ -384,6 +420,7 @@ export interface CompositionFrameOptions {
   imagesBySceneId: Map<number, HTMLImageElement>;
   transcriptSegments: WhisperSegment[];
   captionStyle: CaptionStyle;
+  stylePreset?: StylePresetId;
   podcastMode?: boolean;
   rmsEnvelope?: number[];
   fps?: number;
@@ -399,11 +436,23 @@ function drawSceneLayer(
   progress: number,
   t: number,
   alpha: number,
+  stylePreset: StylePresetId | undefined,
+  audioEnergy: number,
   extraScale = 1,
   extraOffsetX = 0
 ): void {
   if (scene.sceneType === 'motion_graphic') {
-    renderMotionGraphicScene(ctx, canvasW, canvasH, scene, progress, t, alpha);
+    renderMotionGraphicScene(
+      ctx,
+      canvasW,
+      canvasH,
+      scene,
+      progress,
+      t,
+      alpha,
+      stylePreset,
+      audioEnergy
+    );
     return;
   }
 
@@ -433,19 +482,27 @@ export function renderCompositionFrame(opts: CompositionFrameOptions): void {
     imagesBySceneId,
     transcriptSegments,
     captionStyle,
+    stylePreset,
     podcastMode = true,
     rmsEnvelope,
     fps = 30,
     crossfadeSec = 0.35,
   } = opts;
 
-  ctx.fillStyle = '#09090b';
+  const theme = getColorTheme(stylePreset);
+  ctx.fillStyle = theme.bgDeep;
   ctx.fillRect(0, 0, canvasW, canvasH);
 
   if (scenes.length === 0) return;
 
   const totalDuration =
     opts.totalDuration ?? Math.max(scenes[scenes.length - 1].endSec, 1);
+
+  const frameIdx = Math.floor(t * fps);
+  const energy =
+    rmsEnvelope && rmsEnvelope.length > 0
+      ? rmsEnvelope[Math.min(rmsEnvelope.length - 1, Math.max(0, frameIdx))]
+      : 0.35 + 0.2 * Math.sin(t * 6);
 
   let sceneIdx = scenes.findIndex((s) => t >= s.startSec && t < s.endSec);
   if (sceneIdx === -1) {
@@ -456,11 +513,11 @@ export function renderCompositionFrame(opts: CompositionFrameOptions): void {
   const sceneDur = Math.max(0.5, scene.endSec - scene.startSec);
   const sceneProgress = Math.min(1, Math.max(0, (t - scene.startSec) / sceneDur));
 
-  // Subtle dynamic punch-zoom on scene entry (first 0.4s)
+  // Subtle dynamic punch-zoom on scene entry (first 0.35s)
   const timeSinceStart = Math.max(0, t - scene.startSec);
   const entryScale =
     timeSinceStart < crossfadeSec
-      ? 1 + 0.06 * (1 - easeOutCubic(timeSinceStart / crossfadeSec))
+      ? 1 + 0.05 * (1 - easeOutCubic(timeSinceStart / crossfadeSec))
       : 1;
 
   drawSceneLayer(
@@ -472,11 +529,13 @@ export function renderCompositionFrame(opts: CompositionFrameOptions): void {
     sceneProgress,
     t,
     1,
+    stylePreset,
+    energy,
     entryScale,
     0
   );
 
-  // Smooth 0.4s crossfade + subtle slide into next scene
+  // Smooth 0.35s crossfade + subtle slide into next scene
   if (sceneIdx + 1 < scenes.length) {
     const nextScene = scenes[sceneIdx + 1];
     const timeToEnd = scene.endSec - t;
@@ -492,6 +551,8 @@ export function renderCompositionFrame(opts: CompositionFrameOptions): void {
         0,
         t,
         fadeProgress,
+        stylePreset,
+        energy,
         1.04 - 0.04 * fadeProgress,
         slideOffset
       );
@@ -501,14 +562,8 @@ export function renderCompositionFrame(opts: CompositionFrameOptions): void {
   if (podcastMode) {
     drawVignetteGradients(ctx, canvasW, canvasH);
     drawFloatingParticles(ctx, canvasW, canvasH, t);
-    drawTopProgressBar(ctx, canvasW, canvasH, t / totalDuration);
-
-    const frameIdx = Math.floor(t * fps);
-    const energy =
-      rmsEnvelope && rmsEnvelope.length > 0
-        ? rmsEnvelope[Math.min(rmsEnvelope.length - 1, Math.max(0, frameIdx))]
-        : 0.35 + 0.25 * Math.sin(t * 6);
-    drawAudioWaveform(ctx, canvasW, canvasH, t, energy);
+    drawTopProgressBar(ctx, canvasW, canvasH, t / totalDuration, theme);
+    drawAudioWaveform(ctx, canvasW, canvasH, t, energy, theme);
   }
 
   if (captionStyle !== 'off') {
@@ -518,7 +573,17 @@ export function renderCompositionFrame(opts: CompositionFrameOptions): void {
     const segEnd = activeSeg ? activeSeg.end : scene.endSec;
 
     if (captionText) {
-      drawReelsCaption(ctx, captionText, t, segStart, segEnd, canvasW, canvasH, captionStyle);
+      drawReelsCaption(
+        ctx,
+        captionText,
+        t,
+        segStart,
+        segEnd,
+        canvasW,
+        canvasH,
+        captionStyle,
+        stylePreset
+      );
     }
   }
 }

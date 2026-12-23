@@ -154,10 +154,11 @@ const LivePreviewPlayer: React.FC<{
         imagesBySceneId,
         transcriptSegments: project.transcriptSegments,
         captionStyle,
+        stylePreset: project.stylePreset,
         podcastMode,
         rmsEnvelope,
         fps: 30,
-        crossfadeSec: 0.4,
+        crossfadeSec: 0.35,
       });
     },
     [
@@ -167,6 +168,7 @@ const LivePreviewPlayer: React.FC<{
       readyScenes,
       imagesBySceneId,
       project.transcriptSegments,
+      project.stylePreset,
       captionStyle,
       podcastMode,
       rmsEnvelope,
@@ -323,10 +325,11 @@ const MG_TEMPLATE_LABELS: Record<MgTemplate, string> = {
 const SceneCard: React.FC<{
   scene: SceneItem;
   aspectRatio: '9:16' | '16:9';
+  stylePreset: ProjectRecord['stylePreset'];
   onUpdateScene: (sceneId: number, patch: Partial<SceneItem>) => void;
   onRegenerateScene: (sceneId: number) => Promise<void>;
   onReplaceSceneImage: (sceneId: number, file: File) => void;
-}> = ({ scene, aspectRatio, onUpdateScene, onRegenerateScene, onReplaceSceneImage }) => {
+}> = ({ scene, aspectRatio, stylePreset, onUpdateScene, onRegenerateScene, onReplaceSceneImage }) => {
   const [imgUrl, setImgUrl] = useState<string | null>(null);
   const mgCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -346,8 +349,18 @@ const SceneCard: React.FC<{
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    renderMotionGraphicScene(ctx, canvas.width, canvas.height, scene, 0.78, 1.5, 1);
-  }, [scene]);
+    renderMotionGraphicScene(
+      ctx,
+      canvas.width,
+      canvas.height,
+      scene,
+      0.78,
+      1.5,
+      1,
+      stylePreset,
+      0.3
+    );
+  }, [scene, stylePreset]);
 
   const timeRange = `${formatFilenameTimestamp(scene.startSec).replace('-', ':')} → ${formatFilenameTimestamp(
     scene.endSec
@@ -800,6 +813,7 @@ export const StoryboardTab: React.FC<StoryboardTabProps> = ({
               key={scene.sceneId}
               scene={scene}
               aspectRatio={project.aspectRatio}
+              stylePreset={project.stylePreset}
               onUpdateScene={onUpdateScene}
               onRegenerateScene={onRegenerateScene}
               onReplaceSceneImage={onReplaceSceneImage}

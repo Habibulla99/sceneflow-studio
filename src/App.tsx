@@ -386,6 +386,7 @@ export function App() {
         transcriptSegments: project.transcriptSegments,
         audioBlob: project.audioBlob,
         captionStyle,
+        stylePreset: project.stylePreset,
         podcastMode,
         onProgress: (percent, label) => setRenderProgress({ percent, label }),
       });
