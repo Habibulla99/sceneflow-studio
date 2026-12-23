@@ -203,12 +203,24 @@ export async function transcribeAudioWhisper(
   audioBlob: Blob,
   onKeysUpdated?: (keys: CfKeyEntry[]) => void
 ): Promise<WhisperSegment[]> {
-  const base64Audio = await blobToBase64(audioBlob);
-  const res = await runCfWithRotation(
-    '@cf/openai/whisper-large-v3-turbo',
-    { audio: base64Audio },
-    onKeysUpdated
-  );
+  const base64Audio = (await blobToBase64(audioBlob)).replace(/^data:[^;]+;base64,/, '');
+
+  let res;
+  try {
+    res = await runCfWithRotation(
+      '@cf/openai/whisper-large-v3-turbo',
+      { audio: base64Audio },
+      onKeysUpdated
+    );
+  } catch {
+    // Fallback to @cf/openai/whisper which expects an array of uint8 bytes
+    const bytes = new Uint8Array(await audioBlob.arrayBuffer());
+    res = await runCfWithRotation(
+      '@cf/openai/whisper',
+      { audio: Array.from(bytes) },
+      onKeysUpdated
+    );
+  }
 
   const json = res.json as {
     result?: {

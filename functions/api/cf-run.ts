@@ -48,19 +48,23 @@ export const onRequestPost: PagesFunction = async (context) => {
     );
   }
 
-  const cleanModel = model.trim();
+  const cleanModel = model.trim().replace(/^\/+/, '');
   const cleanAccountId = accountId.trim();
   const cleanApiToken = apiToken.trim();
 
   // Basic sanity check on model identifier and accountId to prevent SSRF / path traversal
-  if (!/^@[a-z0-9-]+\/[a-z0-9._/-]+$/i.test(cleanModel) || cleanModel.includes('..')) {
+  if (
+    !/^@(cf|hf)\/[a-z0-9-]+\/[a-z0-9._/-]+$/i.test(cleanModel) ||
+    cleanModel.includes('..') ||
+    cleanModel.endsWith('/')
+  ) {
     return jsonResponse({ success: false, errors: [{ message: 'Invalid model identifier' }] }, 400);
   }
   if (!/^[a-f0-9]{16,64}$/i.test(cleanAccountId)) {
     return jsonResponse({ success: false, errors: [{ message: 'Invalid Cloudflare Account ID format' }] }, 400);
   }
 
-  const upstreamUrl = `https://api.cloudflare.com/client/v4/accounts/${cleanAccountId}/ai/run/${cleanModel}`;
+  const upstreamUrl = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(cleanAccountId)}/ai/run/${cleanModel}`;
 
   let upstreamRes: Response;
   try {
