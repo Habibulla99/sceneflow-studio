@@ -24,6 +24,7 @@ import {
   generateTtsGemini,
   generateTtsMelo,
   planScenesWithLlm,
+  transcribeAndPlanWithGemini,
   transcribeAudioWhisper,
 } from './lib/aiPipeline';
 import {
@@ -226,32 +227,67 @@ export function App() {
         return;
       }
 
-      // Step 2: Whisper Transcription
-      setProgress({
-        stage: 'transcribing',
-        message: 'Transcribing audio & extracting timestamps with Whisper...',
-        completedScenes: 0,
-        totalScenes: 0,
-      });
-      const segments = await transcribeAudioWhisper(activeAudioBlob, setCfKeys);
-      updateProject({ transcriptSegments: segments });
+      let segments = project.transcriptSegments;
+      let plannedScenes = project.scenes;
+      let usedGeminiPlanner = false;
 
-      // Step 3: LLM Scene Planning
-      setProgress({
-        stage: 'planning',
-        message: 'Planning 3–7s visual scenes with Llama-4-Scout...',
-        completedScenes: 0,
-        totalScenes: 0,
-      });
-      const plannedScenes = await planScenesWithLlm({
-        segments,
-        optionalScript: project.scriptText,
-        aspectRatio: project.aspectRatio,
-        stylePreset: project.stylePreset,
-        customStyle: project.customStyle,
-        characterLock: project.characterLock,
-        onKeysUpdated: setCfKeys,
-      });
+      // Smart path: if BYOK Gemini API key is saved, use Gemini 2.5 Flash for native Bangla/English transcription + scene planning
+      if (loadGeminiKey()) {
+        try {
+          setProgress({
+            stage: 'transcribing',
+            message: 'Transcribing audio & planning scenes with Gemini 2.5 Flash...',
+            completedScenes: 0,
+            totalScenes: 0,
+          });
+          const geminiResult = await transcribeAndPlanWithGemini({
+            audioBlob: activeAudioBlob,
+            optionalScript: project.scriptText,
+            aspectRatio: project.aspectRatio,
+            stylePreset: project.stylePreset,
+            customStyle: project.customStyle,
+            characterLock: project.characterLock,
+          });
+          segments = geminiResult.segments;
+          plannedScenes = geminiResult.scenes;
+          usedGeminiPlanner = true;
+          updateProject({ transcriptSegments: segments });
+        } catch (geminiErr) {
+          console.warn(
+            '[Pipeline] Gemini transcription/planning failed, falling back to Cloudflare Whisper + Llama-4-Scout:',
+            geminiErr
+          );
+        }
+      }
+
+      if (!usedGeminiPlanner) {
+        // Step 2: Whisper Transcription
+        setProgress({
+          stage: 'transcribing',
+          message: 'Transcribing audio & extracting timestamps with Whisper...',
+          completedScenes: 0,
+          totalScenes: 0,
+        });
+        segments = await transcribeAudioWhisper(activeAudioBlob, setCfKeys);
+        updateProject({ transcriptSegments: segments });
+
+        // Step 3: LLM Scene Planning
+        setProgress({
+          stage: 'planning',
+          message: 'Planning 3–7s visual scenes with Llama-4-Scout...',
+          completedScenes: 0,
+          totalScenes: 0,
+        });
+        plannedScenes = await planScenesWithLlm({
+          segments,
+          optionalScript: project.scriptText,
+          aspectRatio: project.aspectRatio,
+          stylePreset: project.stylePreset,
+          customStyle: project.customStyle,
+          characterLock: project.characterLock,
+          onKeysUpdated: setCfKeys,
+        });
+      }
 
       const srt = buildSrtFromScenes(plannedScenes, segments);
       updateProject({ scenes: plannedScenes, srtContent: srt });

@@ -412,21 +412,147 @@ Rules:
   throw new Error(`Scene planning failed. ${errors.join(' | Fallback -> ')}`);
 }
 
+export async function transcribeAndPlanWithGemini(params: {
+  audioBlob: Blob;
+  optionalScript: string;
+  aspectRatio: AspectRatio;
+  stylePreset: StylePresetId;
+  customStyle: string;
+  characterLock: string;
+}): Promise<{ segments: WhisperSegment[]; scenes: SceneItem[] }> {
+  const geminiKey = loadGeminiKey();
+  if (!geminiKey) {
+    throw new Error('No Gemini API key configured.');
+  }
+
+  const base64Audio = (await blobToBase64(params.audioBlob)).replace(/^data:[^;]+;base64,/, '');
+  const durationSec = await getAudioDurationSeconds(params.audioBlob);
+  const preset = STYLE_PRESETS.find((p) => p.id === params.stylePreset) ?? STYLE_PRESETS[0];
+  const styleDesc = [preset.promptSuffix, params.customStyle.trim()].filter(Boolean).join(', ');
+  const charLock = params.characterLock.trim()
+    ? `Character & Theme Lock (MUST appear consistently in every scene): ${params.characterLock.trim()}`
+    : 'No fixed character lock; keep visual continuity across scenes.';
+
+  const prompt = `Listen carefully to the attached audio (duration ~${durationSec.toFixed(1)}s).
+${params.optionalScript.trim() ? `Optional reference script: ${params.optionalScript.trim()}\n` : ''}
+Task 1 (Transcription): Transcribe the audio with accurate timestamps. If the audio is in Bangla, write the text strictly in Bengali script (বাংলা) — NEVER use Hindi/Devanagari. If English, write in English.
+Task 2 (Scene Planning): Group the narration into natural 3-7 second visual scenes aligned to audio pauses covering 0 to ${durationSec.toFixed(1)} seconds.
+- For each scene, translate the narration meaning into a vivid, detailed English image-generation prompt in "visualPromptEn".
+- Apply this exact Visual Style to EVERY "visualPromptEn": ${styleDesc}
+- ${charLock}
+- Aspect ratio framing is ${params.aspectRatio}. No text, subtitles, or watermarks in the image.
+- Alternate "cameraMotion" across scenes using ONLY: "zoom_in", "zoom_out", "pan_left", "pan_right".
+
+Return ONLY a strict JSON object with this exact shape:
+{
+  "segments": [{ "start": number, "end": number, "text": string }],
+  "scenes": [{ "sceneId": number, "startSec": number, "endSec": number, "narrationText": string, "visualPromptEn": string, "cameraMotion": "zoom_in" | "zoom_out" | "pan_left" | "pan_right" }]
+}`;
+
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
+    geminiKey
+  )}`;
+
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      contents: [
+        {
+          parts: [
+            {
+              inlineData: {
+                mimeType: params.audioBlob.type || 'audio/mp3',
+                data: base64Audio,
+              },
+            },
+            { text: prompt },
+          ],
+        },
+      ],
+      generationConfig: {
+        responseMimeType: 'application/json',
+        temperature: 0.3,
+      },
+    }),
+  });
+
+  if (!response.ok) {
+    const errText = await response.text().catch(() => `HTTP ${response.status}`);
+    throw new Error(`Gemini 2.5 Flash error (${response.status}): ${errText.slice(0, 240)}`);
+  }
+
+  const data = (await response.json()) as {
+    candidates?: Array<{
+      content?: { parts?: Array<{ text?: string }> };
+    }>;
+  };
+
+  const rawText = data.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
+  if (!rawText.trim()) {
+    throw new Error('Gemini 2.5 Flash returned an empty response.');
+  }
+
+  const cleaned = rawText
+    .replace(/```json\s*/gi, '')
+    .replace(/```\s*/g, '')
+    .trim();
+  const parsed = JSON.parse(cleaned) as {
+    segments?: Array<{ start?: number; end?: number; text?: string }>;
+    scenes?: Array<Record<string, unknown>>;
+  };
+
+  if (!Array.isArray(parsed.scenes) || parsed.scenes.length === 0) {
+    throw new Error('Gemini 2.5 Flash did not return valid scenes.');
+  }
+
+  const scenes: SceneItem[] = parsed.scenes.map((item, idx) => {
+    const rawMotion = String(item.cameraMotion || '');
+    const motion: CameraMotion = CAMERA_MOTIONS.includes(rawMotion as CameraMotion)
+      ? (rawMotion as CameraMotion)
+      : CAMERA_MOTIONS[idx % CAMERA_MOTIONS.length];
+
+    const startSec = Number(item.startSec ?? 0);
+    const endSec = Math.max(startSec + 1, Number(item.endSec ?? startSec + 4));
+
+    return {
+      sceneId: idx + 1,
+      startSec: Number(startSec.toFixed(2)),
+      endSec: Number(endSec.toFixed(2)),
+      narrationText: String(item.narrationText ?? '').trim(),
+      visualPromptEn: String(item.visualPromptEn ?? '').trim(),
+      cameraMotion: motion,
+      status: 'pending' as const,
+    };
+  });
+
+  const segments: WhisperSegment[] = Array.isArray(parsed.segments) && parsed.segments.length > 0
+    ? parsed.segments
+        .map((s) => ({
+          start: Number(s.start) || 0,
+          end: Number(s.end) || (Number(s.start) || 0) + 3,
+          text: String(s.text || '').trim(),
+        }))
+        .filter((s) => s.text.length > 0)
+    : scenes.map((sc) => ({
+        start: sc.startSec,
+        end: sc.endSec,
+        text: sc.narrationText,
+      }));
+
+  return { segments, scenes };
+}
+
 export async function generateSceneImage(
   prompt: string,
   aspectRatio: AspectRatio,
   onKeysUpdated?: (keys: CfKeyEntry[]) => void
 ): Promise<{ blob: Blob; mimeType: string }> {
-  const width = aspectRatio === '9:16' ? 576 : 1024;
-  const height = aspectRatio === '9:16' ? 1024 : 576;
-
   const res = await runCfWithRotation(
     '@cf/black-forest-labs/flux-1-schnell',
     {
-      prompt,
-      num_steps: 4,
-      width,
-      height,
+      prompt: `${prompt} (aspect ratio ${aspectRatio})`,
+      steps: 4,
     },
     onKeysUpdated
   );
