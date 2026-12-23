@@ -92,6 +92,69 @@ export type MgTemplate =
   | 'impact_counter'
   | 'editorial_breaking';
 
+export type StudioMode = 'executive_growth' | 'leadership_impact';
+
+export interface StudioModeInfo {
+  id: StudioMode;
+  name: string;
+  topicsSubtitle: string;
+  subTopics: ContentNicheId[];
+  preferredTemplates: MgTemplate[];
+  photoDirection: string;
+}
+
+export const STUDIO_MODES: StudioModeInfo[] = [
+  {
+    id: 'executive_growth',
+    name: 'Executive & Growth',
+    topicsSubtitle:
+      'Marketing, Branding & Sales • Real Estate & Land • Corporate & Growth • Online Teaching & Knowledge',
+    subTopics: ['auto', 'marketing_sales', 'real_estate', 'corporate_growth', 'online_teaching'],
+    preferredTemplates: [
+      'sales_funnel',
+      'location_pin_card',
+      'swot_matrix',
+      'lesson_framework',
+      'dual_metric',
+      'line_graph',
+      'bar_chart',
+      'donut_breakdown',
+      'checklist_reveal',
+      'pyramid_hierarchy',
+      'comparison',
+      'chapter_stamp',
+      'stat_counter',
+      'kinetic_title',
+    ],
+    photoDirection:
+      'Clean modern corporate, real estate, architecture, branding studio, and educator moments',
+  },
+  {
+    id: 'leadership_impact',
+    name: 'Leadership & Public Impact',
+    topicsSubtitle:
+      'Humanitarian Leadership • Politics & Public Policy • Helpful • Knowledge',
+    subTopics: ['auto', 'humanitarian', 'politics_policy'],
+    preferredTemplates: [
+      'impact_counter',
+      'editorial_breaking',
+      'quote_pull',
+      'myth_vs_fact',
+      'timeline_flow',
+      'warning_alert',
+      'headline_highlight',
+      'callout_card',
+      'spotlight_word',
+      'kinetic_title',
+      'bullet_list',
+      'chapter_stamp',
+      'bar_chart',
+    ],
+    photoDirection:
+      'Authentic documentary, community leadership, public dialogue, and humanitarian/social impact moments',
+  },
+];
+
 export type ContentNicheId =
   | 'auto'
   | 'marketing_sales'
@@ -221,6 +284,7 @@ export interface ProjectRecord {
   updatedAt: number;
   aspectRatio: AspectRatio;
   stylePreset: StylePresetId;
+  studioMode?: StudioMode;
   contentNiche?: ContentNicheId;
   customStyle: string;
   characterLock: string;

@@ -3,6 +3,7 @@ import type {
   CaptionStyle,
   ContentNicheId,
   SceneItem,
+  StudioMode,
   StylePresetId,
   WhisperSegment,
 } from '../types';
@@ -257,11 +258,12 @@ export function drawReelsCaption(
   canvasH: number,
   style: CaptionStyle,
   stylePreset?: StylePresetId,
-  contentNiche?: ContentNicheId
+  contentNiche?: ContentNicheId,
+  studioMode?: StudioMode
 ): void {
   if (style === 'off' || !text.trim()) return;
 
-  const theme = getColorTheme(stylePreset, contentNiche);
+  const theme = getColorTheme(stylePreset, contentNiche, studioMode);
   const chunks = splitIntoWordChunks(text, 5);
   if (chunks.length === 0) return;
 
@@ -424,6 +426,7 @@ export interface CompositionFrameOptions {
   captionStyle: CaptionStyle;
   stylePreset?: StylePresetId;
   contentNiche?: ContentNicheId;
+  studioMode?: StudioMode;
   podcastMode?: boolean;
   rmsEnvelope?: number[];
   fps?: number;
@@ -441,6 +444,7 @@ function drawSceneLayer(
   alpha: number,
   stylePreset: StylePresetId | undefined,
   contentNiche: ContentNicheId | undefined,
+  studioMode: StudioMode | undefined,
   audioEnergy: number,
   extraScale = 1,
   extraOffsetX = 0
@@ -456,7 +460,8 @@ function drawSceneLayer(
       alpha,
       stylePreset,
       audioEnergy,
-      contentNiche
+      contentNiche,
+      studioMode
     );
     return;
   }
@@ -489,13 +494,14 @@ export function renderCompositionFrame(opts: CompositionFrameOptions): void {
     captionStyle,
     stylePreset,
     contentNiche,
+    studioMode,
     podcastMode = true,
     rmsEnvelope,
     fps = 30,
     crossfadeSec = 0.35,
   } = opts;
 
-  const theme = getColorTheme(stylePreset, contentNiche);
+  const theme = getColorTheme(stylePreset, contentNiche, studioMode);
   ctx.fillStyle = theme.bgDeep;
   ctx.fillRect(0, 0, canvasW, canvasH);
 
@@ -537,6 +543,7 @@ export function renderCompositionFrame(opts: CompositionFrameOptions): void {
     1,
     stylePreset,
     contentNiche,
+    studioMode,
     energy,
     entryScale,
     0
@@ -560,6 +567,7 @@ export function renderCompositionFrame(opts: CompositionFrameOptions): void {
         fadeProgress,
         stylePreset,
         contentNiche,
+        studioMode,
         energy,
         1.04 - 0.04 * fadeProgress,
         slideOffset
@@ -591,7 +599,8 @@ export function renderCompositionFrame(opts: CompositionFrameOptions): void {
         canvasH,
         captionStyle,
         stylePreset,
-        contentNiche
+        contentNiche,
+        studioMode
       );
     }
   }

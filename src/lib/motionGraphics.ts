@@ -1,4 +1,10 @@
-import type { ContentNicheId, MgTemplate, SceneItem, StylePresetId } from '../types';
+import type {
+  ContentNicheId,
+  MgTemplate,
+  SceneItem,
+  StudioMode,
+  StylePresetId,
+} from '../types';
 
 export interface ColorTheme {
   bgDeep: string;
@@ -137,9 +143,39 @@ export const NICHE_COLOR_THEMES: Partial<Record<ContentNicheId, ColorTheme>> = {
   },
 };
 
-export function getColorTheme(preset?: StylePresetId, niche?: ContentNicheId): ColorTheme {
+export const STUDIO_MODE_THEMES: Record<StudioMode, ColorTheme> = {
+  executive_growth: {
+    bgDeep: '#08090C',
+    bgMid: '#13151B',
+    ivory: '#F5F2EB',
+    accent: '#D8B458',
+    secondaryGlow: '#93C5FD',
+    slate: '#9B9CA6',
+    glassBg: 'rgba(255, 255, 255, 0.03)',
+    glassBorder: 'rgba(255, 255, 255, 0.09)',
+  },
+  leadership_impact: {
+    bgDeep: '#0B0A09',
+    bgMid: '#181512',
+    ivory: '#F5F0E6',
+    accent: '#E09F5A',
+    secondaryGlow: '#C95B5B',
+    slate: '#9B9CA6',
+    glassBg: 'rgba(255, 255, 255, 0.03)',
+    glassBorder: 'rgba(255, 255, 255, 0.09)',
+  },
+};
+
+export function getColorTheme(
+  preset?: StylePresetId,
+  niche?: ContentNicheId,
+  studioMode?: StudioMode
+): ColorTheme {
   if (niche && niche !== 'auto' && NICHE_COLOR_THEMES[niche]) {
     return NICHE_COLOR_THEMES[niche]!;
+  }
+  if (studioMode && STUDIO_MODE_THEMES[studioMode]) {
+    return STUDIO_MODE_THEMES[studioMode];
   }
   return (preset && COLOR_THEMES[preset]) || COLOR_THEMES.cinematic;
 }
@@ -2618,30 +2654,37 @@ export function renderMotionGraphicScene(
   alpha = 1,
   stylePreset?: StylePresetId,
   audioEnergy = 0.2,
-  contentNiche?: ContentNicheId
+  contentNiche?: ContentNicheId,
+  studioMode?: StudioMode
 ): void {
   const scaleUnit = Math.min(canvasW, canvasH) / 1080;
-  const theme = getColorTheme(stylePreset, contentNiche);
+  const theme = getColorTheme(stylePreset, contentNiche, studioMode);
+
+  // Leadership & Public Impact uses measured, dignified editorial pacing; Executive & Growth is crisp & sharp
+  const pacedProgress =
+    studioMode === 'leadership_impact'
+      ? clamp01(easeInOutCubic(Math.min(1, progress * 1.05)) * 0.3 + progress * 0.7)
+      : progress;
 
   ctx.save();
   ctx.globalAlpha = alpha;
-  drawLuxuryEnvironment(ctx, canvasW, canvasH, t, progress, theme, audioEnergy);
+  drawLuxuryEnvironment(ctx, canvasW, canvasH, t, pacedProgress, theme, audioEnergy);
 
   // Staging & Rest Beats: subtle ±3px micro-drift during reading (0.38 -> 0.82)
-  const floatY = Math.sin(t * 1.1) * 3 * scaleUnit;
-  const creepScale = 1 + 0.03 * easeInOutCubic(progress);
+  const floatY = Math.sin(t * (studioMode === 'leadership_impact' ? 0.85 : 1.1)) * 3 * scaleUnit;
+  const creepScale = 1 + 0.03 * easeInOutCubic(pacedProgress);
 
   // Disney Anticipation (0.78 -> 0.84): tiny 4px dip + 0.985 scale inhale before exit
   // Graceful Exit (0.84 -> 1.00): lift -18px, scale 0.985, fade out
   let exitOffsetY = 0;
   let exitScale = 1;
   let exitAlpha = 1;
-  if (progress > 0.78 && progress <= 0.84) {
-    const antP = easeInOutCubic((progress - 0.78) / 0.06);
+  if (pacedProgress > 0.78 && pacedProgress <= 0.84) {
+    const antP = easeInOutCubic((pacedProgress - 0.78) / 0.06);
     exitOffsetY = 4 * scaleUnit * Math.sin(antP * Math.PI);
     exitScale = 1 - 0.015 * Math.sin(antP * Math.PI);
-  } else if (progress > 0.84) {
-    const exitP = easeInOutCubic((progress - 0.84) / 0.16);
+  } else if (pacedProgress > 0.84) {
+    const exitP = easeInOutCubic((pacedProgress - 0.84) / 0.16);
     exitOffsetY = -18 * scaleUnit * exitP;
     exitScale = 1 - 0.015 * exitP;
     exitAlpha = 1 - exitP;
@@ -2653,80 +2696,97 @@ export function renderMotionGraphicScene(
   ctx.scale(creepScale * exitScale, creepScale * exitScale);
   ctx.translate(-canvasW / 2, -(canvasH * 0.41));
 
+  // For editorial_breaking & warning_alert in leadership_impact mode, apply refined crimson accent sparingly
+  const activeTheme =
+    studioMode === 'leadership_impact' &&
+    (scene.mgTemplate === 'editorial_breaking' || scene.mgTemplate === 'warning_alert')
+      ? { ...theme, accent: '#C95B5B' }
+      : theme;
+
   const template: MgTemplate = scene.mgTemplate || 'kinetic_title';
   switch (template) {
     case 'stat_counter':
-      renderStatCounter(ctx, canvasW, canvasH, scene, progress, scaleUnit, theme);
+      renderStatCounter(ctx, canvasW, canvasH, scene, pacedProgress, scaleUnit, activeTheme);
       break;
     case 'callout_card':
-      renderCalloutCard(ctx, canvasW, canvasH, scene, progress, scaleUnit, theme);
+      renderCalloutCard(ctx, canvasW, canvasH, scene, pacedProgress, scaleUnit, activeTheme);
       break;
     case 'bullet_list':
-      renderBulletList(ctx, canvasW, canvasH, scene, progress, scaleUnit, theme);
+      renderBulletList(ctx, canvasW, canvasH, scene, pacedProgress, scaleUnit, activeTheme);
       break;
     case 'comparison':
-      renderComparison(ctx, canvasW, canvasH, scene, progress, scaleUnit, theme);
+      renderComparison(ctx, canvasW, canvasH, scene, pacedProgress, scaleUnit, activeTheme);
       break;
     case 'timeline_flow':
-      renderTimelineFlow(ctx, canvasW, canvasH, scene, progress, scaleUnit, theme);
+      renderTimelineFlow(ctx, canvasW, canvasH, scene, pacedProgress, scaleUnit, activeTheme);
       break;
     case 'bar_chart':
-      renderBarChart(ctx, canvasW, canvasH, scene, progress, scaleUnit, theme);
+      renderBarChart(ctx, canvasW, canvasH, scene, pacedProgress, scaleUnit, activeTheme);
       break;
     case 'quote_pull':
-      renderQuotePull(ctx, canvasW, canvasH, scene, progress, scaleUnit, theme);
+      renderQuotePull(ctx, canvasW, canvasH, scene, pacedProgress, scaleUnit, activeTheme);
       break;
     case 'myth_vs_fact':
-      renderMythVsFact(ctx, canvasW, canvasH, scene, progress, scaleUnit, theme);
+      renderMythVsFact(ctx, canvasW, canvasH, scene, pacedProgress, scaleUnit, activeTheme);
       break;
     case 'spotlight_word':
-      renderSpotlightWord(ctx, canvasW, canvasH, scene, progress, t, scaleUnit, theme, audioEnergy);
+      renderSpotlightWord(
+        ctx,
+        canvasW,
+        canvasH,
+        scene,
+        pacedProgress,
+        t,
+        scaleUnit,
+        activeTheme,
+        audioEnergy
+      );
       break;
     case 'line_graph':
-      renderLineGraph(ctx, canvasW, canvasH, scene, progress, t, scaleUnit, theme);
+      renderLineGraph(ctx, canvasW, canvasH, scene, pacedProgress, t, scaleUnit, activeTheme);
       break;
     case 'donut_breakdown':
-      renderDonutBreakdown(ctx, canvasW, canvasH, scene, progress, scaleUnit, theme);
+      renderDonutBreakdown(ctx, canvasW, canvasH, scene, pacedProgress, scaleUnit, activeTheme);
       break;
     case 'checklist_reveal':
-      renderChecklistReveal(ctx, canvasW, canvasH, scene, progress, scaleUnit, theme);
+      renderChecklistReveal(ctx, canvasW, canvasH, scene, pacedProgress, scaleUnit, activeTheme);
       break;
     case 'headline_highlight':
-      renderHeadlineHighlight(ctx, canvasW, canvasH, scene, progress, scaleUnit, theme);
+      renderHeadlineHighlight(ctx, canvasW, canvasH, scene, pacedProgress, scaleUnit, activeTheme);
       break;
     case 'dual_metric':
-      renderDualMetric(ctx, canvasW, canvasH, scene, progress, scaleUnit, theme);
+      renderDualMetric(ctx, canvasW, canvasH, scene, pacedProgress, scaleUnit, activeTheme);
       break;
     case 'warning_alert':
-      renderWarningAlert(ctx, canvasW, canvasH, scene, progress, t, scaleUnit, theme);
+      renderWarningAlert(ctx, canvasW, canvasH, scene, pacedProgress, t, scaleUnit, activeTheme);
       break;
     case 'pyramid_hierarchy':
-      renderPyramidHierarchy(ctx, canvasW, canvasH, scene, progress, scaleUnit, theme);
+      renderPyramidHierarchy(ctx, canvasW, canvasH, scene, pacedProgress, scaleUnit, activeTheme);
       break;
     case 'chapter_stamp':
-      renderChapterStamp(ctx, canvasW, canvasH, scene, progress, t, scaleUnit, theme);
+      renderChapterStamp(ctx, canvasW, canvasH, scene, pacedProgress, t, scaleUnit, activeTheme);
       break;
     case 'sales_funnel':
-      renderSalesFunnel(ctx, canvasW, canvasH, scene, progress, scaleUnit, theme);
+      renderSalesFunnel(ctx, canvasW, canvasH, scene, pacedProgress, scaleUnit, activeTheme);
       break;
     case 'location_pin_card':
-      renderLocationPinCard(ctx, canvasW, canvasH, scene, progress, t, scaleUnit, theme);
+      renderLocationPinCard(ctx, canvasW, canvasH, scene, pacedProgress, t, scaleUnit, activeTheme);
       break;
     case 'swot_matrix':
-      renderSwotMatrix(ctx, canvasW, canvasH, scene, progress, scaleUnit, theme);
+      renderSwotMatrix(ctx, canvasW, canvasH, scene, pacedProgress, scaleUnit, activeTheme);
       break;
     case 'lesson_framework':
-      renderLessonFramework(ctx, canvasW, canvasH, scene, progress, scaleUnit, theme);
+      renderLessonFramework(ctx, canvasW, canvasH, scene, pacedProgress, scaleUnit, activeTheme);
       break;
     case 'impact_counter':
-      renderImpactCounter(ctx, canvasW, canvasH, scene, progress, t, scaleUnit, theme);
+      renderImpactCounter(ctx, canvasW, canvasH, scene, pacedProgress, t, scaleUnit, activeTheme);
       break;
     case 'editorial_breaking':
-      renderEditorialBreaking(ctx, canvasW, canvasH, scene, progress, scaleUnit, theme);
+      renderEditorialBreaking(ctx, canvasW, canvasH, scene, pacedProgress, scaleUnit, activeTheme);
       break;
     case 'kinetic_title':
     default:
-      renderKineticTitle(ctx, canvasW, canvasH, scene, progress, scaleUnit, theme);
+      renderKineticTitle(ctx, canvasW, canvasH, scene, pacedProgress, scaleUnit, activeTheme);
       break;
   }
 

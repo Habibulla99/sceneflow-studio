@@ -1,5 +1,6 @@
 import {
   CONTENT_NICHES,
+  STUDIO_MODES,
   STYLE_PRESETS,
   type AspectRatio,
   type CameraMotion,
@@ -9,6 +10,7 @@ import {
   type MgTemplate,
   type SceneItem,
   type SceneType,
+  type StudioMode,
   type StylePresetId,
   type WhisperSegment,
 } from '../types';
@@ -464,6 +466,7 @@ export interface PlanScenesParams {
   optionalScript: string;
   aspectRatio: AspectRatio;
   stylePreset: StylePresetId;
+  studioMode?: StudioMode;
   contentNiche?: ContentNicheId;
   customStyle: string;
   characterLock: string;
@@ -472,7 +475,12 @@ export interface PlanScenesParams {
 
 export async function planScenesWithLlm(params: PlanScenesParams): Promise<SceneItem[]> {
   const preset = STYLE_PRESETS.find((p) => p.id === params.stylePreset) ?? STYLE_PRESETS[0];
+  const modeInfo =
+    STUDIO_MODES.find((m) => m.id === (params.studioMode || 'executive_growth')) ??
+    STUDIO_MODES[0];
   const niche = CONTENT_NICHES.find((n) => n.id === params.contentNiche) ?? CONTENT_NICHES[0];
+  const preferredList =
+    niche.id !== 'auto' ? niche.preferredTemplates : modeInfo.preferredTemplates;
   const styleDesc = [preset.promptSuffix, params.customStyle.trim()].filter(Boolean).join(', ');
   const charLock = params.characterLock.trim()
     ? `Character & Theme Lock (MUST appear consistently in every scene): ${params.characterLock.trim()}`
@@ -484,7 +492,9 @@ Your job is to convert Whisper audio timestamp segments into a tightly synced Hy
 Rules:
 1. Group the narration into natural 3-7 second scenes aligned to audio pauses. Cover the entire audio timeline from start to finish without gaps.
 2. HYBRID MIX RULE (STRICT): Only 35-40% of scenes should be "photo" (human/character/story moments, MAX 2.5 seconds each) and 60-65% MUST be "motion_graphic" (concepts, numbers, warnings, steps, tips, comparisons, summaries).
-3. CONTENT NICHE: "${niche.name}" — ${niche.promptGuidance} Prefer these templates where appropriate: ${niche.preferredTemplates.join(', ')}.
+3. STUDIO MODE: "${modeInfo.name}" (${niche.id !== 'auto' ? `Sub-topic: ${niche.name} — ${niche.promptGuidance}` : modeInfo.topicsSubtitle}).
+   - Photo Direction: ${modeInfo.photoDirection}.
+   - Strongly bias motion graphic templates toward: ${preferredList.join(', ')}.
 4. For "motion_graphic" scenes:
    - Choose "mgTemplate" from these 24 templates based on content:
      * "sales_funnel" (Reach->Leads->Sales), "location_pin_card" (real estate/property/region specs),
@@ -712,6 +722,7 @@ export async function transcribeAndPlanWithGemini(params: {
   optionalScript: string;
   aspectRatio: AspectRatio;
   stylePreset: StylePresetId;
+  studioMode?: StudioMode;
   contentNiche?: ContentNicheId;
   customStyle: string;
   characterLock: string;
@@ -725,7 +736,12 @@ export async function transcribeAndPlanWithGemini(params: {
   const audioMime = normalizeAudioMimeType(params.audioBlob, params.audioFileName);
   const durationSec = await getAudioDurationSeconds(params.audioBlob);
   const preset = STYLE_PRESETS.find((p) => p.id === params.stylePreset) ?? STYLE_PRESETS[0];
+  const modeInfo =
+    STUDIO_MODES.find((m) => m.id === (params.studioMode || 'executive_growth')) ??
+    STUDIO_MODES[0];
   const niche = CONTENT_NICHES.find((n) => n.id === params.contentNiche) ?? CONTENT_NICHES[0];
+  const preferredList =
+    niche.id !== 'auto' ? niche.preferredTemplates : modeInfo.preferredTemplates;
   const styleDesc = [preset.promptSuffix, params.customStyle.trim()].filter(Boolean).join(', ');
   const charLock = params.characterLock.trim()
     ? `Character & Theme Lock (MUST appear consistently in every scene): ${params.characterLock.trim()}`
@@ -736,7 +752,9 @@ ${params.optionalScript.trim() ? `Optional reference script: ${params.optionalSc
 Task 1 (Transcription): Transcribe the audio with accurate timestamps. If the audio is in Bangla, write the text strictly in pure Bengali Unicode script (বাংলা লিপি) — NEVER output Hindi/Devanagari. If English, write in English.
 Task 2 (Hybrid Podcast Reels Scene Planning): Group the narration into natural 3-7 second scenes covering 0 to ${durationSec.toFixed(1)} seconds.
 - STRICT HYBRID RATIO: Only 35-40% of scenes should be "photo" (human/character/story moments, MAX 2.5 seconds each) and 60-65% MUST be "motion_graphic" (concepts, numbers, warnings, steps, tips, comparisons, summaries).
-- CONTENT NICHE: "${niche.name}" — ${niche.promptGuidance} Prefer these templates where appropriate: ${niche.preferredTemplates.join(', ')}.
+- STUDIO MODE: "${modeInfo.name}" (${niche.id !== 'auto' ? `Sub-topic: ${niche.name} — ${niche.promptGuidance}` : modeInfo.topicsSubtitle}).
+- Photo Direction: ${modeInfo.photoDirection}.
+- Strongly bias motion graphic templates toward: ${preferredList.join(', ')}.
 - For "motion_graphic" scenes:
   - Pick "mgTemplate" from these 24 templates: "kinetic_title" | "stat_counter" | "callout_card" | "bullet_list" | "comparison" | "timeline_flow" | "bar_chart" | "quote_pull" | "myth_vs_fact" | "spotlight_word" | "line_graph" | "donut_breakdown" | "checklist_reveal" | "headline_highlight" | "dual_metric" | "warning_alert" | "pyramid_hierarchy" | "chapter_stamp" | "sales_funnel" | "location_pin_card" | "swot_matrix" | "lesson_framework" | "impact_counter" | "editorial_breaking". Avoid two consecutive identical mgTemplate layouts.
   - Provide concise "mgData": { "badge"?: string, "headline"?: string, "highlightValue"?: string, "items"?: string[], "chartValues"?: number[], "leftLabel"?: string, "rightLabel"?: string } in pure Bengali Unicode (বাংলা লিপি) for Bangla audio (or English for English audio).

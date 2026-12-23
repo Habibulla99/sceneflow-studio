@@ -156,6 +156,7 @@ const LivePreviewPlayer: React.FC<{
         captionStyle,
         stylePreset: project.stylePreset,
         contentNiche: project.contentNiche,
+        studioMode: project.studioMode,
         podcastMode,
         rmsEnvelope,
         fps: 30,
@@ -171,6 +172,7 @@ const LivePreviewPlayer: React.FC<{
       project.transcriptSegments,
       project.stylePreset,
       project.contentNiche,
+      project.studioMode,
       captionStyle,
       podcastMode,
       rmsEnvelope,
@@ -348,6 +350,7 @@ const SceneCard: React.FC<{
   aspectRatio: '9:16' | '16:9';
   stylePreset: ProjectRecord['stylePreset'];
   contentNiche?: ProjectRecord['contentNiche'];
+  studioMode?: ProjectRecord['studioMode'];
   onUpdateScene: (sceneId: number, patch: Partial<SceneItem>) => void;
   onRegenerateScene: (sceneId: number) => Promise<void>;
   onReplaceSceneImage: (sceneId: number, file: File) => void;
@@ -356,6 +359,7 @@ const SceneCard: React.FC<{
   aspectRatio,
   stylePreset,
   contentNiche,
+  studioMode,
   onUpdateScene,
   onRegenerateScene,
   onReplaceSceneImage,
@@ -389,9 +393,10 @@ const SceneCard: React.FC<{
       1,
       stylePreset,
       0.3,
-      contentNiche
+      contentNiche,
+      studioMode
     );
-  }, [scene, stylePreset, contentNiche]);
+  }, [scene, stylePreset, contentNiche, studioMode]);
 
   const timeRange = `${formatFilenameTimestamp(scene.startSec).replace('-', ':')} → ${formatFilenameTimestamp(
     scene.endSec
@@ -922,6 +927,7 @@ export const StoryboardTab: React.FC<StoryboardTabProps> = ({
               aspectRatio={project.aspectRatio}
               stylePreset={project.stylePreset}
               contentNiche={project.contentNiche}
+              studioMode={project.studioMode}
               onUpdateScene={onUpdateScene}
               onRegenerateScene={onRegenerateScene}
               onReplaceSceneImage={onReplaceSceneImage}

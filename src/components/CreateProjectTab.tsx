@@ -11,12 +11,14 @@ import {
 } from 'lucide-react';
 import {
   CONTENT_NICHES,
+  STUDIO_MODES,
   STYLE_PRESETS,
   type AspectRatio,
   type ContentNicheId,
   type InputMode,
   type PipelineProgress,
   type ProjectRecord,
+  type StudioMode,
   type StylePresetId,
   type TtsEngine,
 } from '../types';
@@ -71,8 +73,90 @@ export const CreateProjectTab: React.FC<CreateProjectTabProps> = ({
     }
   };
 
+  const activeStudioMode: StudioMode = project.studioMode || 'executive_growth';
+  const activeModeInfo =
+    STUDIO_MODES.find((m) => m.id === activeStudioMode) ?? STUDIO_MODES[0];
+
   return (
     <div className="space-y-6">
+      {/* 2-System Studio Mode Switcher */}
+      <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold text-zinc-100">Studio Mode</h2>
+            <p className="text-xs text-zinc-400">
+              Choose your editorial color system, motion pacing, and preferred template family.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-zinc-400">Sub-Topic:</span>
+            <select
+              value={
+                activeModeInfo.subTopics.includes(project.contentNiche || 'auto')
+                  ? project.contentNiche || 'auto'
+                  : 'auto'
+              }
+              onChange={(e) => onUpdateProject({ contentNiche: e.target.value as ContentNicheId })}
+              className="rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs font-medium text-zinc-100 focus:border-amber-400 focus:outline-none"
+            >
+              {activeModeInfo.subTopics.map((subId) => {
+                const info = CONTENT_NICHES.find((n) => n.id === subId);
+                return (
+                  <option key={subId} value={subId} className="bg-zinc-900">
+                    {info?.name || subId}
+                  </option>
+                );
+              })}
+            </select>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          {STUDIO_MODES.map((mode) => {
+            const active = activeStudioMode === mode.id;
+            const isExec = mode.id === 'executive_growth';
+            return (
+              <button
+                key={mode.id}
+                type="button"
+                onClick={() => {
+                  const keepSub = mode.subTopics.includes(project.contentNiche || 'auto')
+                    ? project.contentNiche
+                    : 'auto';
+                  onUpdateProject({ studioMode: mode.id, contentNiche: keepSub });
+                }}
+                className={`rounded-xl border p-4 text-left transition ${
+                  active
+                    ? isExec
+                      ? 'border-amber-400/70 bg-amber-500/10'
+                      : 'border-orange-400/70 bg-orange-500/10'
+                    : 'border-zinc-800 bg-zinc-950/80 hover:border-zinc-700'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-semibold text-zinc-100">{mode.name}</span>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                      active
+                        ? isExec
+                          ? 'bg-amber-400/20 text-amber-200'
+                          : 'bg-orange-400/20 text-orange-200'
+                        : 'bg-zinc-800 text-zinc-400'
+                    }`}
+                  >
+                    {isExec ? 'Obsidian & Gold' : 'Charcoal & Amber'}
+                  </span>
+                </div>
+                <p className="mt-1.5 text-xs text-zinc-400 leading-relaxed">
+                  {mode.topicsSubtitle}
+                </p>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {/* Project Name & Aspect Ratio */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <div className="lg:col-span-2 rounded-xl border border-zinc-800 bg-zinc-900/60 p-5">
@@ -291,47 +375,11 @@ export const CreateProjectTab: React.FC<CreateProjectTabProps> = ({
         )}
       </div>
 
-      {/* Content Niche Selector */}
-      <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-5 space-y-4">
-        <div>
-          <h2 className="text-base font-semibold text-zinc-100">
-            2. Content Niche &amp; Color Palette (Optional)
-          </h2>
-          <p className="text-xs text-zinc-400">
-            Guides the AI scene planner&apos;s template selection, photo mood, and luxury color theme.
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-          {CONTENT_NICHES.map((niche) => {
-            const active = (project.contentNiche || 'auto') === niche.id;
-            return (
-              <button
-                key={niche.id}
-                type="button"
-                onClick={() => onUpdateProject({ contentNiche: niche.id as ContentNicheId })}
-                className={`rounded-xl border p-3 text-left transition ${
-                  active
-                    ? 'border-amber-400/70 bg-amber-500/10'
-                    : 'border-zinc-800 bg-zinc-950/80 hover:border-zinc-700'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-zinc-100">{niche.name}</span>
-                  {active && <span className="h-2 w-2 rounded-full bg-amber-400" />}
-                </div>
-                <p className="mt-1 text-[11px] text-zinc-400 line-clamp-2">{niche.subtitle}</p>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
       {/* Visual Style Presets & Character Lock */}
       <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-5 space-y-4">
         <div>
           <h2 className="text-base font-semibold text-zinc-100">
-            3. Visual Style & Character Lock
+            2. Visual Style & Character Lock
           </h2>
           <p className="text-xs text-zinc-400">
             Choose a base aesthetic and lock recurring characters or themes across every scene.

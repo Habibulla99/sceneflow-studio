@@ -4,6 +4,7 @@ import type {
   CaptionStyle,
   ContentNicheId,
   SceneItem,
+  StudioMode,
   StylePresetId,
   WhisperSegment,
 } from '../types';
@@ -17,6 +18,7 @@ export interface RenderVideoOptions {
   captionStyle: CaptionStyle;
   stylePreset?: StylePresetId;
   contentNiche?: ContentNicheId;
+  studioMode?: StudioMode;
   podcastMode: boolean;
   onProgress: (percent: number, stageLabel: string) => void;
 }
@@ -253,6 +255,7 @@ async function renderWithWebCodecs(params: {
       captionStyle: options.captionStyle,
       stylePreset: options.stylePreset,
       contentNiche: options.contentNiche,
+      studioMode: options.studioMode,
       podcastMode: options.podcastMode,
       rmsEnvelope,
       fps,
@@ -374,6 +377,7 @@ async function renderWithMediaRecorderFallback(params: {
       captionStyle: options.captionStyle,
       stylePreset: options.stylePreset,
       contentNiche: options.contentNiche,
+      studioMode: options.studioMode,
       podcastMode: options.podcastMode,
       rmsEnvelope,
       fps,
