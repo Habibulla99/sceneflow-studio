@@ -535,8 +535,146 @@ Rules:
   throw new Error(`Scene planning failed. ${errors.join(' | Fallback -> ')}`);
 }
 
+export function normalizeAudioMimeType(blob: Blob, fileName?: string): string {
+  const ext = (fileName || '').split('.').pop()?.toLowerCase() || '';
+  const rawType = (blob.type || '').toLowerCase();
+
+  if (ext === 'mpeg' || ext === 'mpga' || ext === 'mp3' || rawType.includes('mpeg') || rawType.includes('mp3')) {
+    return 'audio/mpeg';
+  }
+  if (ext === 'm4a' || ext === 'mp4' || rawType.includes('m4a') || rawType.includes('mp4')) {
+    return 'audio/mp4';
+  }
+  if (ext === 'ogg' || ext === 'opus' || rawType.includes('ogg') || rawType.includes('opus')) {
+    return 'audio/ogg';
+  }
+  if (ext === 'wav' || rawType.includes('wav')) {
+    return 'audio/wav';
+  }
+  if (ext === 'webm' || rawType.includes('webm')) {
+    return 'audio/webm';
+  }
+  if (ext === 'aac' || rawType.includes('aac')) {
+    return 'audio/aac';
+  }
+  if (ext === 'flac' || rawType.includes('flac')) {
+    return 'audio/flac';
+  }
+  return 'audio/mpeg';
+}
+
+const DEVANAGARI_REGEX = /[\u0900-\u097F]/;
+
+function hasDevanagari(segments: WhisperSegment[], scenes: SceneItem[]): boolean {
+  if (segments.some((s) => DEVANAGARI_REGEX.test(s.text))) return true;
+  return scenes.some(
+    (sc) =>
+      DEVANAGARI_REGEX.test(sc.narrationText) ||
+      DEVANAGARI_REGEX.test(sc.mgData?.headline || '') ||
+      DEVANAGARI_REGEX.test(sc.mgData?.badge || '') ||
+      (sc.mgData?.items || []).some((it) => DEVANAGARI_REGEX.test(it))
+  );
+}
+
+async function cleanupDevanagariWithGemini(
+  segments: WhisperSegment[],
+  scenes: SceneItem[],
+  geminiKey: string
+): Promise<{ segments: WhisperSegment[]; scenes: SceneItem[] }> {
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
+    geminiKey
+  )}`;
+
+  const payload = {
+    segments,
+    scenes: scenes.map((s) => ({
+      sceneId: s.sceneId,
+      narrationText: s.narrationText,
+      mgBadge: s.mgData?.badge,
+      mgHeadline: s.mgData?.headline,
+      mgItems: s.mgData?.items,
+      mgLeftLabel: s.mgData?.leftLabel,
+      mgRightLabel: s.mgData?.rightLabel,
+    })),
+  };
+
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      systemInstruction: {
+        parts: [
+          {
+            text: 'Convert and fix all Devanagari/Hindi characters (U+0900-U+097F) into 100% pure natural Bengali Unicode script (বাংলা লিপি, U+0980-U+09FF). Keep actual English words in English. Return ONLY valid JSON matching the input structure.',
+          },
+        ],
+      },
+      contents: [{ parts: [{ text: JSON.stringify(payload) }] }],
+      generationConfig: { responseMimeType: 'application/json', temperature: 0.1 },
+    }),
+  });
+
+  if (!res.ok) return { segments, scenes };
+
+  const data = (await res.json()) as {
+    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+  };
+  const rawText = data.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
+  if (!rawText.trim()) return { segments, scenes };
+
+  try {
+    const fixed = JSON.parse(
+      rawText.replace(/```json\s*/gi, '').replace(/```\s*/g, '').trim()
+    ) as {
+      segments?: WhisperSegment[];
+      scenes?: Array<{
+        sceneId: number;
+        narrationText?: string;
+        mgBadge?: string;
+        mgHeadline?: string;
+        mgItems?: string[];
+        mgLeftLabel?: string;
+        mgRightLabel?: string;
+      }>;
+    };
+
+    const nextSegments =
+      Array.isArray(fixed.segments) && fixed.segments.length === segments.length
+        ? fixed.segments.map((s, i) => ({
+            ...segments[i],
+            text: String(s.text || segments[i].text).trim(),
+          }))
+        : segments;
+
+    const fixedMap = new Map((fixed.scenes || []).map((f) => [f.sceneId, f]));
+    const nextScenes = scenes.map((sc) => {
+      const f = fixedMap.get(sc.sceneId);
+      if (!f) return sc;
+      return {
+        ...sc,
+        narrationText: f.narrationText ? String(f.narrationText).trim() : sc.narrationText,
+        mgData: sc.mgData
+          ? {
+              ...sc.mgData,
+              badge: f.mgBadge ?? sc.mgData.badge,
+              headline: f.mgHeadline ?? sc.mgData.headline,
+              items: f.mgItems ?? sc.mgData.items,
+              leftLabel: f.mgLeftLabel ?? sc.mgData.leftLabel,
+              rightLabel: f.mgRightLabel ?? sc.mgData.rightLabel,
+            }
+          : sc.mgData,
+      };
+    });
+
+    return { segments: nextSegments, scenes: nextScenes };
+  } catch {
+    return { segments, scenes };
+  }
+}
+
 export async function transcribeAndPlanWithGemini(params: {
   audioBlob: Blob;
+  audioFileName?: string;
   optionalScript: string;
   aspectRatio: AspectRatio;
   stylePreset: StylePresetId;
@@ -549,6 +687,7 @@ export async function transcribeAndPlanWithGemini(params: {
   }
 
   const base64Audio = (await blobToBase64(params.audioBlob)).replace(/^data:[^;]+;base64,/, '');
+  const audioMime = normalizeAudioMimeType(params.audioBlob, params.audioFileName);
   const durationSec = await getAudioDurationSeconds(params.audioBlob);
   const preset = STYLE_PRESETS.find((p) => p.id === params.stylePreset) ?? STYLE_PRESETS[0];
   const styleDesc = [preset.promptSuffix, params.customStyle.trim()].filter(Boolean).join(', ');
@@ -584,7 +723,7 @@ Return ONLY a strict JSON object with this exact shape:
       systemInstruction: {
         parts: [
           {
-            text: 'Transcribe Bengali speech strictly in pure Bengali Unicode script (বাংলা লিপি). NEVER output Devanagari/Hindi characters. Only use English for actual spoken English terms.',
+            text: 'Transcribe strictly in pure Bengali Unicode script (বাংলা লিপি, U+0980–U+09FF). Zero Devanagari/Hindi characters (U+0900–U+097F). Keep actual English words in English.',
           },
         ],
       },
@@ -593,7 +732,7 @@ Return ONLY a strict JSON object with this exact shape:
           parts: [
             {
               inlineData: {
-                mimeType: params.audioBlob.type || 'audio/mp3',
+                mimeType: audioMime,
                 data: base64Audio,
               },
             },
@@ -654,6 +793,10 @@ Return ONLY a strict JSON object with this exact shape:
         end: sc.endSec,
         text: sc.narrationText,
       }));
+
+  if (hasDevanagari(segments, scenes)) {
+    return cleanupDevanagariWithGemini(segments, scenes, geminiKey);
+  }
 
   return { segments, scenes };
 }

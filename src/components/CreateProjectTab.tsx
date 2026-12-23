@@ -271,6 +271,19 @@ export const CreateProjectTab: React.FC<CreateProjectTabProps> = ({
           <div className="mt-4 flex flex-wrap items-center gap-3 rounded-lg border border-zinc-800 bg-zinc-950/80 p-3">
             <span className="text-xs font-medium text-emerald-400">Audio Ready:</span>
             <span className="text-xs text-zinc-300">{project.audioFileName || 'voiceover'}</span>
+            {project.transcriptionEngine && (
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                  project.transcriptionEngine === 'gemini'
+                    ? 'bg-violet-500/20 text-violet-200 border border-violet-500/40'
+                    : 'bg-zinc-800 text-zinc-300 border border-zinc-700'
+                }`}
+              >
+                {project.transcriptionEngine === 'gemini'
+                  ? 'Transcribed by Gemini 2.5 Flash'
+                  : 'Transcribed by Cloudflare Whisper'}
+              </span>
+            )}
             <audio controls src={audioPreviewUrl} className="h-8 flex-1 min-w-[220px]" />
           </div>
         )}

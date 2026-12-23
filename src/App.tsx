@@ -230,47 +230,43 @@ export function App() {
 
       let segments = project.transcriptSegments;
       let plannedScenes = project.scenes;
-      let usedGeminiPlanner = false;
 
-      // Smart path: if BYOK Gemini API key is saved, use Gemini 2.5 Flash for native Bangla/English transcription + scene planning
+      // When a Gemini API key is saved, use Gemini 2.5 Flash directly (no silent fallback to Whisper)
       if (loadGeminiKey()) {
-        try {
-          setProgress({
-            stage: 'transcribing',
-            message: 'Transcribing audio & planning scenes with Gemini 2.5 Flash...',
-            completedScenes: 0,
-            totalScenes: 0,
-          });
-          const geminiResult = await transcribeAndPlanWithGemini({
-            audioBlob: activeAudioBlob,
-            optionalScript: project.scriptText,
-            aspectRatio: project.aspectRatio,
-            stylePreset: project.stylePreset,
-            customStyle: project.customStyle,
-            characterLock: project.characterLock,
-          });
-          segments = geminiResult.segments;
-          plannedScenes = geminiResult.scenes;
-          usedGeminiPlanner = true;
-          updateProject({ transcriptSegments: segments });
-        } catch (geminiErr) {
-          console.warn(
-            '[Pipeline] Gemini transcription/planning failed, falling back to Cloudflare Whisper + Llama-4-Scout:',
-            geminiErr
-          );
-        }
-      }
-
-      if (!usedGeminiPlanner) {
-        // Step 2: Whisper Transcription
         setProgress({
           stage: 'transcribing',
-          message: 'Transcribing audio & extracting timestamps with Whisper...',
+          message: 'Transcribing audio & planning scenes with Gemini 2.5 Flash...',
+          completedScenes: 0,
+          totalScenes: 0,
+        });
+        const geminiResult = await transcribeAndPlanWithGemini({
+          audioBlob: activeAudioBlob,
+          audioFileName: project.audioFileName,
+          optionalScript: project.scriptText,
+          aspectRatio: project.aspectRatio,
+          stylePreset: project.stylePreset,
+          customStyle: project.customStyle,
+          characterLock: project.characterLock,
+        });
+        segments = geminiResult.segments;
+        plannedScenes = geminiResult.scenes;
+        updateProject({
+          transcriptSegments: segments,
+          transcriptionEngine: 'gemini',
+        });
+      } else {
+        // Step 2: Whisper Transcription (when no Gemini key is configured)
+        setProgress({
+          stage: 'transcribing',
+          message: 'Transcribing audio & extracting timestamps with Cloudflare Whisper...',
           completedScenes: 0,
           totalScenes: 0,
         });
         segments = await transcribeAudioWhisper(activeAudioBlob, setCfKeys);
-        updateProject({ transcriptSegments: segments });
+        updateProject({
+          transcriptSegments: segments,
+          transcriptionEngine: 'whisper',
+        });
 
         // Step 3: LLM Scene Planning
         setProgress({

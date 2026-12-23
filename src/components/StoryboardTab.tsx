@@ -673,6 +673,20 @@ export const StoryboardTab: React.FC<StoryboardTabProps> = ({
           <span className="text-xs text-zinc-400">
             {readyCount} / {project.scenes.length} scenes ready
           </span>
+
+          {project.transcriptionEngine && (
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                project.transcriptionEngine === 'gemini'
+                  ? 'bg-violet-500/20 text-violet-200 border border-violet-500/40'
+                  : 'bg-zinc-800 text-zinc-300 border border-zinc-700'
+              }`}
+            >
+              {project.transcriptionEngine === 'gemini'
+                ? 'Transcribed by Gemini 2.5 Flash'
+                : 'Transcribed by Cloudflare Whisper'}
+            </span>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">

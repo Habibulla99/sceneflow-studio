@@ -134,6 +134,7 @@ export interface ProjectRecord {
   audioBlob?: Blob;
   audioFileName?: string;
   audioMimeType?: string;
+  transcriptionEngine?: 'gemini' | 'whisper';
   transcriptSegments: WhisperSegment[];
   scenes: SceneItem[];
   srtContent: string;
