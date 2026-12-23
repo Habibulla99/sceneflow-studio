@@ -1,15 +1,16 @@
 export type AspectRatio = '9:16' | '16:9';
 
 export type StylePresetId =
-  | 'cinematic'
-  | '3d_pixar'
-  | 'documentary'
-  | 'dark_minimalist'
-  | 'realistic'
-  | 'anime';
+  | 'luxury_corporate'
+  | 'real_estate_editorial'
+  | 'modern_educator'
+  | 'humanitarian_doc'
+  | 'policy_analysis'
+  | 'ultra_minimal_dark';
 
 export interface StylePreset {
   id: StylePresetId;
+  system: StudioMode;
   name: string;
   description: string;
   promptSuffix: string;
@@ -17,46 +18,58 @@ export interface StylePreset {
 
 export const STYLE_PRESETS: StylePreset[] = [
   {
-    id: 'cinematic',
-    name: 'Cinematic',
-    description: 'Anamorphic lens, dramatic rim lighting, film grain, rich color grading',
+    id: 'luxury_corporate',
+    system: 'executive_growth',
+    name: 'Luxury Corporate',
+    description:
+      'Executive obsidian & champagne gold, tailored modern boardroom lighting, sharp editorial contrast',
     promptSuffix:
-      'cinematic film still, anamorphic lens, dramatic chiaroscuro lighting, shallow depth of field, 35mm film grain, rich teal and amber color grading, ultra-detailed',
+      'editorial corporate photography, clean architectural office, soft warm rim light, shallow depth of field, luxury minimalist color grade',
   },
   {
-    id: '3d_pixar',
-    name: '3D Pixar',
-    description: 'Stylized 3D animated film look, soft global illumination, expressive characters',
+    id: 'real_estate_editorial',
+    system: 'executive_growth',
+    name: 'Real Estate Editorial',
+    description:
+      'Architectural daylight luxury, crisp property geometry, warm forest-slate & gold aesthetic',
     promptSuffix:
-      '3D Pixar animation style, stylized character proportions, soft global illumination, subsurface scattering, vibrant expressive lighting, high-end CGI render',
+      'high-end architectural real estate photography, golden hour lighting, wide clean framing, crisp lines, subtle luxury color grading',
   },
   {
-    id: 'documentary',
-    name: 'Documentary',
-    description: 'Authentic handheld realism, natural daylight, editorial photojournalism',
+    id: 'modern_educator',
+    system: 'executive_growth',
+    name: 'Modern Educator',
+    description:
+      'Clean course-creator aesthetic, studio depth, crisp indigo & luminous cyan accents',
     promptSuffix:
-      'editorial documentary photography, authentic candid framing, natural ambient lighting, crisp 50mm lens, realistic textures, National Geographic aesthetic',
+      'clean modern studio portrait, soft key light, minimalist dark backdrop, crisp editorial focus, authentic confident educator',
   },
   {
-    id: 'dark_minimalist',
-    name: 'Dark Minimalist',
-    description: 'Moody obsidian shadows, negative space, subtle neon or spotlight accents',
+    id: 'humanitarian_doc',
+    system: 'leadership_impact',
+    name: 'Humanitarian Doc',
+    description:
+      'Dignified warm photojournalism, authentic community moments, soft amber & charcoal',
     promptSuffix:
-      'dark minimalist aesthetic, deep obsidian shadows, clean negative space, subtle rim spotlight, moody monochrome with selective accent glow, sleek modern composition',
+      'authentic documentary photojournalism, natural daylight, dignified empathetic framing, warm muted film grain, South Asian context',
   },
   {
-    id: 'realistic',
-    name: 'Realistic',
-    description: 'Photorealistic 8K photography, true-to-life skin, textures, and optics',
+    id: 'policy_analysis',
+    system: 'leadership_impact',
+    name: 'Policy & Analysis',
+    description:
+      'Vox/BBC editorial commentary style, authoritative slate & muted crimson accents',
     promptSuffix:
-      'hyper-realistic photograph, shot on Sony A7R V 85mm f/1.4, natural lighting, intricate real-world textures, sharp focus, zero CGI artifacts',
+      'editorial news photography, calm authoritative composition, crisp architectural/civic context, neutral desaturated tones',
   },
   {
-    id: 'anime',
-    name: 'Anime',
-    description: 'Modern Makoto Shinkai inspired anime art, luminous skies, crisp linework',
+    id: 'ultra_minimal_dark',
+    system: 'leadership_impact',
+    name: 'Ultra-Minimal Dark',
+    description:
+      'Pure luxury minimalism, deep negative space, subtle architectural light & knowledge mood',
     promptSuffix:
-      'high-budget anime film still, Makoto Shinkai lighting style, crisp cel shading, luminous atmospheric sky, detailed painted background, vibrant color harmony',
+      'minimalist monochrome dark studio photography, dramatic chiaroscuro light, generous negative space, refined architectural shadows',
   },
 ];
 

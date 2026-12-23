@@ -18,62 +18,62 @@ export interface ColorTheme {
 }
 
 export const COLOR_THEMES: Record<StylePresetId, ColorTheme> = {
-  cinematic: {
-    bgDeep: '#08080A',
-    bgMid: '#141318',
+  luxury_corporate: {
+    bgDeep: '#08090C',
+    bgMid: '#14161D',
     ivory: '#F5F2EB',
     accent: '#D8B458',
-    secondaryGlow: '#3D2E14',
+    secondaryGlow: '#93C5FD',
     slate: '#9B9CA6',
     glassBg: 'rgba(255, 255, 255, 0.03)',
     glassBorder: 'rgba(255, 255, 255, 0.09)',
   },
-  dark_minimalist: {
-    bgDeep: '#07080B',
-    bgMid: '#11141C',
-    ivory: '#F2F4F8',
-    accent: '#93C5FD',
-    secondaryGlow: '#1A2639',
+  real_estate_editorial: {
+    bgDeep: '#080D0B',
+    bgMid: '#131E1A',
+    ivory: '#F5F2EB',
+    accent: '#DFB962',
+    secondaryGlow: '#1F3026',
     slate: '#9B9CA6',
     glassBg: 'rgba(255, 255, 255, 0.03)',
     glassBorder: 'rgba(255, 255, 255, 0.09)',
   },
-  documentary: {
-    bgDeep: '#0B0A09',
-    bgMid: '#191613',
-    ivory: '#F6EFE6',
-    accent: '#E08E45',
-    secondaryGlow: '#382312',
-    slate: '#9B9CA6',
-    glassBg: 'rgba(255, 255, 255, 0.03)',
-    glassBorder: 'rgba(255, 255, 255, 0.09)',
-  },
-  '3d_pixar': {
-    bgDeep: '#080914',
-    bgMid: '#14172E',
+  modern_educator: {
+    bgDeep: '#080A16',
+    bgMid: '#13172D',
     ivory: '#F5F6FA',
     accent: '#5CE1E6',
-    secondaryGlow: '#241C4A',
+    secondaryGlow: '#1C2A4A',
     slate: '#9B9CA6',
     glassBg: 'rgba(255, 255, 255, 0.035)',
     glassBorder: 'rgba(255, 255, 255, 0.10)',
   },
-  anime: {
-    bgDeep: '#080914',
-    bgMid: '#14172E',
-    ivory: '#F5F6FA',
-    accent: '#5CE1E6',
-    secondaryGlow: '#241C4A',
+  humanitarian_doc: {
+    bgDeep: '#0C0A08',
+    bgMid: '#1A1612',
+    ivory: '#F5F0E6',
+    accent: '#E09F5A',
+    secondaryGlow: '#3A2714',
     slate: '#9B9CA6',
-    glassBg: 'rgba(255, 255, 255, 0.035)',
-    glassBorder: 'rgba(255, 255, 255, 0.10)',
+    glassBg: 'rgba(255, 255, 255, 0.03)',
+    glassBorder: 'rgba(255, 255, 255, 0.09)',
   },
-  realistic: {
-    bgDeep: '#080B0A',
-    bgMid: '#121A17',
-    ivory: '#F0F4F2',
-    accent: '#6EE7B7',
-    secondaryGlow: '#132B23',
+  policy_analysis: {
+    bgDeep: '#0A0B0E',
+    bgMid: '#16181F',
+    ivory: '#F4F1EA',
+    accent: '#C95B5B',
+    secondaryGlow: '#35191B',
+    slate: '#9B9CA6',
+    glassBg: 'rgba(255, 255, 255, 0.03)',
+    glassBorder: 'rgba(255, 255, 255, 0.09)',
+  },
+  ultra_minimal_dark: {
+    bgDeep: '#070709',
+    bgMid: '#121216',
+    ivory: '#F5F2EB',
+    accent: '#C8C8D2',
+    secondaryGlow: '#1C1C22',
     slate: '#9B9CA6',
     glassBg: 'rgba(255, 255, 255, 0.03)',
     glassBorder: 'rgba(255, 255, 255, 0.09)',
@@ -174,10 +174,13 @@ export function getColorTheme(
   if (niche && niche !== 'auto' && NICHE_COLOR_THEMES[niche]) {
     return NICHE_COLOR_THEMES[niche]!;
   }
+  if (preset && COLOR_THEMES[preset]) {
+    return COLOR_THEMES[preset];
+  }
   if (studioMode && STUDIO_MODE_THEMES[studioMode]) {
     return STUDIO_MODE_THEMES[studioMode];
   }
-  return (preset && COLOR_THEMES[preset]) || COLOR_THEMES.cinematic;
+  return COLOR_THEMES.luxury_corporate;
 }
 
 export function clamp01(v: number): number {

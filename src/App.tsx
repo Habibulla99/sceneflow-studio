@@ -63,7 +63,7 @@ function createBlankProject(): ProjectRecord {
     createdAt: Date.now(),
     updatedAt: Date.now(),
     aspectRatio: '9:16',
-    stylePreset: 'cinematic',
+    stylePreset: 'luxury_corporate',
     studioMode: 'executive_growth',
     contentNiche: 'auto',
     customStyle: '',

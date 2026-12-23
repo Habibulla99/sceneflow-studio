@@ -386,28 +386,64 @@ export const CreateProjectTab: React.FC<CreateProjectTabProps> = ({
           </p>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {STYLE_PRESETS.map((preset) => {
-            const active = project.stylePreset === preset.id;
-            return (
-              <button
-                key={preset.id}
-                type="button"
-                onClick={() => onUpdateProject({ stylePreset: preset.id as StylePresetId })}
-                className={`rounded-xl border p-3.5 text-left transition ${
-                  active
-                    ? 'border-violet-500 bg-violet-500/15'
-                    : 'border-zinc-800 bg-zinc-950/80 hover:border-zinc-700'
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-semibold text-zinc-100">{preset.name}</span>
-                  {active && <Sparkles className="h-4 w-4 text-violet-400" />}
-                </div>
-                <p className="mt-1 text-xs text-zinc-400 line-clamp-2">{preset.description}</p>
-              </button>
-            );
-          })}
+        <div className="space-y-4">
+          <div>
+            <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-amber-300/90">
+              System 1 — Executive &amp; Growth
+            </p>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              {STYLE_PRESETS.filter((p) => p.system === 'executive_growth').map((preset) => {
+                const active = project.stylePreset === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => onUpdateProject({ stylePreset: preset.id as StylePresetId })}
+                    className={`rounded-xl border p-3.5 text-left transition ${
+                      active
+                        ? 'border-amber-400/80 bg-amber-500/10'
+                        : 'border-zinc-800 bg-zinc-950/80 hover:border-zinc-700'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm font-semibold text-zinc-100">{preset.name}</span>
+                      {active && <Sparkles className="h-4 w-4 text-amber-400" />}
+                    </div>
+                    <p className="mt-1 text-xs text-zinc-400 line-clamp-2">{preset.description}</p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div>
+            <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-orange-300/90">
+              System 2 — Leadership &amp; Public Impact
+            </p>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              {STYLE_PRESETS.filter((p) => p.system === 'leadership_impact').map((preset) => {
+                const active = project.stylePreset === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => onUpdateProject({ stylePreset: preset.id as StylePresetId })}
+                    className={`rounded-xl border p-3.5 text-left transition ${
+                      active
+                        ? 'border-orange-400/80 bg-orange-500/10'
+                        : 'border-zinc-800 bg-zinc-950/80 hover:border-zinc-700'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm font-semibold text-zinc-100">{preset.name}</span>
+                      {active && <Sparkles className="h-4 w-4 text-orange-400" />}
+                    </div>
+                    <p className="mt-1 text-xs text-zinc-400 line-clamp-2">{preset.description}</p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -419,7 +455,7 @@ export const CreateProjectTab: React.FC<CreateProjectTabProps> = ({
               type="text"
               value={project.customStyle}
               onChange={(e) => onUpdateProject({ customStyle: e.target.value })}
-              placeholder="e.g., golden hour neon reflections, raindrops on glass, volumetric fog"
+              placeholder="e.g., golden hour architectural shadows, subtle warm film grain"
               className="mt-1.5 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-100 placeholder-zinc-500 focus:border-violet-500 focus:outline-none"
             />
           </div>
@@ -433,7 +469,7 @@ export const CreateProjectTab: React.FC<CreateProjectTabProps> = ({
               type="text"
               value={project.characterLock}
               onChange={(e) => onUpdateProject({ characterLock: e.target.value })}
-              placeholder="e.g., A 25-year-old South Asian man with round glasses & dark denim jacket"
+              placeholder="e.g., Bangladeshi executive in a tailored navy blazer, clean modern background"
               className="mt-1.5 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-100 placeholder-zinc-500 focus:border-violet-500 focus:outline-none"
             />
           </div>
