@@ -62,6 +62,8 @@ export const STYLE_PRESETS: StylePreset[] = [
 
 export type CameraMotion = 'zoom_in' | 'zoom_out' | 'pan_left' | 'pan_right';
 
+export type CaptionStyle = 'bold_pop' | 'highlight_pill' | 'clean_minimal' | 'off';
+
 export type KeyStatus = 'active' | 'exhausted' | 'invalid';
 
 export interface CfKeyEntry {

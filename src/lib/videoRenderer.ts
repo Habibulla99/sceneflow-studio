@@ -1,16 +1,17 @@
 import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
-import type { AspectRatio, CameraMotion, SceneItem, WhisperSegment } from '../types';
+import type { AspectRatio, CaptionStyle, SceneItem, WhisperSegment } from '../types';
+import { renderCompositionFrame } from './captionRenderer';
 
 export interface RenderVideoOptions {
   aspectRatio: AspectRatio;
   scenes: SceneItem[];
   transcriptSegments: WhisperSegment[];
   audioBlob?: Blob;
-  burnCaptions: boolean;
+  captionStyle: CaptionStyle;
   onProgress: (percent: number, stageLabel: string) => void;
 }
 
-function loadImageFromBlob(blob: Blob): Promise<HTMLImageElement> {
+export function loadImageFromBlob(blob: Blob): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(blob);
     const img = new Image();
@@ -26,131 +27,51 @@ function loadImageFromBlob(blob: Blob): Promise<HTMLImageElement> {
   });
 }
 
-function drawCoverWithKenBurns(
-  ctx: CanvasRenderingContext2D,
-  img: HTMLImageElement,
-  canvasW: number,
-  canvasH: number,
-  progress: number, // 0..1
-  motion: CameraMotion,
-  alpha = 1
-) {
-  ctx.save();
-  ctx.globalAlpha = alpha;
-
-  const imgAspect = img.naturalWidth / img.naturalHeight;
-  const canvasAspect = canvasW / canvasH;
-
-  let baseW: number;
-  let baseH: number;
-  if (imgAspect > canvasAspect) {
-    baseH = canvasH;
-    baseW = canvasH * imgAspect;
-  } else {
-    baseW = canvasW;
-    baseH = canvasW / imgAspect;
-  }
-
-  let scale = 1.0;
-  let offsetX = 0;
-  const maxPan = 0.05;
-
-  switch (motion) {
-    case 'zoom_in':
-      scale = 1.0 + 0.12 * progress;
-      break;
-    case 'zoom_out':
-      scale = 1.12 - 0.12 * progress;
-      break;
-    case 'pan_left':
-      scale = 1.12;
-      offsetX = canvasW * maxPan * (1 - 2 * progress);
-      break;
-    case 'pan_right':
-      scale = 1.12;
-      offsetX = canvasW * maxPan * (-1 + 2 * progress);
-      break;
-  }
-
-  const drawW = baseW * scale;
-  const drawH = baseH * scale;
-  const x = (canvasW - drawW) / 2 + offsetX;
-  const y = (canvasH - drawH) / 2;
-
-  ctx.drawImage(img, x, y, drawW, drawH);
-  ctx.restore();
-}
-
-function wrapTextLines(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  maxWidth: number
-): string[] {
-  const words = text.trim().split(/\s+/);
-  const lines: string[] = [];
-  let current = '';
-
-  for (const word of words) {
-    const test = current ? `${current} ${word}` : word;
-    if (ctx.measureText(test).width <= maxWidth) {
-      current = test;
-    } else {
-      if (current) lines.push(current);
-      current = word;
+async function selectSupportedVideoConfig(
+  width: number,
+  height: number,
+  fps: number
+): Promise<VideoEncoderConfig> {
+  const candidates = ['avc1.420028', 'avc1.4d002a', 'avc1.640028'];
+  for (const codec of candidates) {
+    const config: VideoEncoderConfig = {
+      codec,
+      width,
+      height,
+      bitrate: 6_000_000,
+      framerate: fps,
+    };
+    try {
+      const support = await VideoEncoder.isConfigSupported(config);
+      if (support.supported) {
+        return support.config ?? config;
+      }
+    } catch {
+      // Try next profile
     }
   }
-  if (current) lines.push(current);
-  return lines;
+  return {
+    codec: 'avc1.420028',
+    width,
+    height,
+    bitrate: 6_000_000,
+    framerate: fps,
+  };
 }
 
-function drawCaptionOverlay(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  canvasW: number,
-  canvasH: number
-) {
-  if (!text.trim()) return;
-
-  ctx.save();
-  const fontSize = canvasW < canvasH ? 42 : 40;
-  ctx.font = `600 ${fontSize}px "Hind Siliguri", "Inter", sans-serif`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-
-  const maxTextW = canvasW * 0.84;
-  const lines = wrapTextLines(ctx, text, maxTextW);
-  const lineHeight = fontSize * 1.32;
-  const padX = 28;
-  const padY = 16;
-
-  const widest = Math.max(...lines.map((l) => ctx.measureText(l).width), 80);
-  const boxW = Math.min(canvasW * 0.92, widest + padX * 2);
-  const boxH = lines.length * lineHeight + padY * 2;
-  const boxX = (canvasW - boxW) / 2;
-  const anchorY = canvasW < canvasH ? canvasH * 0.8 : canvasH * 0.84;
-  const boxY = anchorY - boxH / 2;
-
-  // Rounded dark translucent backdrop
-  ctx.fillStyle = 'rgba(9, 9, 11, 0.72)';
-  ctx.beginPath();
-  ctx.roundRect(boxX, boxY, boxW, boxH, 16);
-  ctx.fill();
-
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
-  ctx.lineWidth = 2;
-  ctx.stroke();
-
-  ctx.fillStyle = '#ffffff';
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
-  ctx.shadowBlur = 6;
-  ctx.shadowOffsetY = 2;
-
-  lines.forEach((line, idx) => {
-    const lineY = boxY + padY + lineHeight * (idx + 0.5);
-    ctx.fillText(line, canvasW / 2, lineY);
-  });
-
-  ctx.restore();
+async function isAacSupported(sampleRate: number, numberOfChannels: number): Promise<boolean> {
+  if (typeof AudioEncoder === 'undefined') return false;
+  try {
+    const support = await AudioEncoder.isConfigSupported({
+      codec: 'mp4a.40.2',
+      sampleRate,
+      numberOfChannels,
+      bitrate: 128_000,
+    });
+    return Boolean(support.supported);
+  } catch {
+    return false;
+  }
 }
 
 export async function renderProjectMp4(options: RenderVideoOptions): Promise<Blob> {
@@ -168,14 +89,11 @@ export async function renderProjectMp4(options: RenderVideoOptions): Promise<Blo
   const width = options.aspectRatio === '9:16' ? 1080 : 1920;
   const height = options.aspectRatio === '9:16' ? 1920 : 1080;
   const fps = 30;
-  const crossfadeSec = 0.35;
 
-  // Ensure Google Fonts (Hind Siliguri + Inter) are loaded before drawing captions
-  if (options.burnCaptions && document.fonts?.ready) {
+  if (options.captionStyle !== 'off' && document.fonts?.ready) {
     await document.fonts.ready;
   }
 
-  // Request Screen Wake Lock so Chrome doesn't sleep mid-render
   let wakeLock: WakeLockSentinel | null = null;
   try {
     if ('wakeLock' in navigator) {
@@ -191,7 +109,6 @@ export async function renderProjectMp4(options: RenderVideoOptions): Promise<Blo
       readyScenes.map((s) => loadImageFromBlob(s.imageBlob!))
     );
 
-    // Decode audio if present
     let decodedAudio: AudioBuffer | null = null;
     if (options.audioBlob) {
       options.onProgress(6, 'Decoding voiceover audio...');
@@ -199,14 +116,24 @@ export async function renderProjectMp4(options: RenderVideoOptions): Promise<Blo
       try {
         const arrBuf = await options.audioBlob.arrayBuffer();
         decodedAudio = await audioCtx.decodeAudioData(arrBuf);
+      } catch (audioDecodeErr) {
+        console.warn('[MP4] Audio decode failed, rendering video-only:', audioDecodeErr);
+        decodedAudio = null;
       } finally {
         await audioCtx.close();
       }
     }
 
+    const audioChannels = decodedAudio ? Math.min(2, decodedAudio.numberOfChannels) : 0;
+    const canEncodeAudio =
+      decodedAudio !== null &&
+      (await isAacSupported(decodedAudio.sampleRate, audioChannels));
+
     const lastSceneEnd = readyScenes[readyScenes.length - 1].endSec;
     const totalDuration = Math.max(lastSceneEnd, decodedAudio?.duration ?? lastSceneEnd, 1);
     const totalFrames = Math.ceil(totalDuration * fps);
+
+    const videoConfig = await selectSupportedVideoConfig(width, height, fps);
 
     const muxerTarget = new ArrayBufferTarget();
     const muxer = new Muxer({
@@ -216,75 +143,96 @@ export async function renderProjectMp4(options: RenderVideoOptions): Promise<Blo
         width,
         height,
       },
-      audio: decodedAudio
-        ? {
-            codec: 'aac',
-            numberOfChannels: Math.min(2, decodedAudio.numberOfChannels),
-            sampleRate: decodedAudio.sampleRate,
-          }
-        : undefined,
+      audio:
+        decodedAudio && canEncodeAudio
+          ? {
+              codec: 'aac',
+              numberOfChannels: audioChannels,
+              sampleRate: decodedAudio.sampleRate,
+            }
+          : undefined,
       fastStart: 'in-memory',
     });
 
     let encoderError: Error | null = null;
 
     const videoEncoder = new VideoEncoder({
-      output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
+      output: (chunk, meta) => {
+        // Guard against null/undefined colorSpace in WebCodecs decoderConfig
+        let safeMeta = meta;
+        if (meta?.decoderConfig && !meta.decoderConfig.colorSpace) {
+          safeMeta = {
+            ...meta,
+            decoderConfig: {
+              ...meta.decoderConfig,
+              colorSpace: {
+                primaries: 'bt709',
+                transfer: 'bt709',
+                matrix: 'bt709',
+                fullRange: false,
+              },
+            },
+          };
+        }
+        muxer.addVideoChunk(chunk, safeMeta);
+      },
       error: (err) => {
         encoderError = err instanceof Error ? err : new Error('VideoEncoder error');
       },
     });
 
-    videoEncoder.configure({
-      codec: 'avc1.640028', // High Profile Level 4.0 (supports 1080p)
-      width,
-      height,
-      bitrate: 6_000_000,
-      framerate: fps,
-    });
+    videoEncoder.configure(videoConfig);
 
-    let audioEncoder: AudioEncoder | null = null;
-    if (decodedAudio && typeof AudioEncoder !== 'undefined') {
-      const channels = Math.min(2, decodedAudio.numberOfChannels);
-      audioEncoder = new AudioEncoder({
-        output: (chunk, meta) => muxer.addAudioChunk(chunk, meta),
-        error: (err) => {
-          encoderError = err instanceof Error ? err : new Error('AudioEncoder error');
-        },
-      });
-      audioEncoder.configure({
-        codec: 'mp4a.40.2',
-        numberOfChannels: channels,
-        sampleRate: decodedAudio.sampleRate,
-        bitrate: 128_000,
-      });
-
-      options.onProgress(10, 'Encoding audio track...');
-      const chunkFrames = 1024;
-      const totalSamples = decodedAudio.length;
-      const sampleRate = decodedAudio.sampleRate;
-
-      for (let offset = 0; offset < totalSamples; offset += chunkFrames) {
-        if (encoderError) throw encoderError;
-        const frameCount = Math.min(chunkFrames, totalSamples - offset);
-        const planar = new Float32Array(frameCount * channels);
-        for (let ch = 0; ch < channels; ch++) {
-          const src = decodedAudio.getChannelData(ch);
-          planar.set(src.subarray(offset, offset + frameCount), ch * frameCount);
-        }
-
-        const audioData = new AudioData({
-          format: 'f32-planar',
-          sampleRate,
-          numberOfFrames: frameCount,
-          numberOfChannels: channels,
-          timestamp: Math.round((offset / sampleRate) * 1_000_000),
-          data: planar,
+    if (decodedAudio && canEncodeAudio) {
+      try {
+        const audioEncoder = new AudioEncoder({
+          output: (chunk, meta) => {
+            try {
+              muxer.addAudioChunk(chunk, meta);
+            } catch (muxErr) {
+              console.warn('[MP4] Audio mux chunk skipped:', muxErr);
+            }
+          },
+          error: (err) => {
+            console.warn('[MP4] AudioEncoder error:', err);
+          },
         });
-        audioEncoder.encode(audioData);
-        audioData.close();
+
+        audioEncoder.configure({
+          codec: 'mp4a.40.2',
+          numberOfChannels: audioChannels,
+          sampleRate: decodedAudio.sampleRate,
+          bitrate: 128_000,
+        });
+
+        options.onProgress(10, 'Encoding audio track...');
+        const chunkFrames = 1024;
+        const totalSamples = decodedAudio.length;
+        const sampleRate = decodedAudio.sampleRate;
+
+        for (let offset = 0; offset < totalSamples; offset += chunkFrames) {
+          const frameCount = Math.min(chunkFrames, totalSamples - offset);
+          const planar = new Float32Array(frameCount * audioChannels);
+          for (let ch = 0; ch < audioChannels; ch++) {
+            const src = decodedAudio.getChannelData(ch);
+            planar.set(src.subarray(offset, offset + frameCount), ch * frameCount);
+          }
+
+          const audioData = new AudioData({
+            format: 'f32-planar',
+            sampleRate,
+            numberOfFrames: frameCount,
+            numberOfChannels: audioChannels,
+            timestamp: Math.round((offset / sampleRate) * 1_000_000),
+            data: planar,
+          });
+          audioEncoder.encode(audioData);
+          audioData.close();
+        }
+        await audioEncoder.flush();
+      } catch (audioErr) {
+        console.warn('[MP4] Audio encoding failed, continuing with video track:', audioErr);
       }
-      await audioEncoder.flush();
     }
 
     const canvas = document.createElement('canvas');
@@ -299,56 +247,17 @@ export async function renderProjectMp4(options: RenderVideoOptions): Promise<Blo
       if (encoderError) throw encoderError;
       const t = f / fps;
 
-      // Find current scene index
-      let sceneIdx = readyScenes.findIndex((s) => t >= s.startSec && t < s.endSec);
-      if (sceneIdx === -1) {
-        sceneIdx = t < readyScenes[0].startSec ? 0 : readyScenes.length - 1;
-      }
-
-      const scene = readyScenes[sceneIdx];
-      const sceneDur = Math.max(0.5, scene.endSec - scene.startSec);
-      const sceneProgress = Math.min(1, Math.max(0, (t - scene.startSec) / sceneDur));
-
-      ctx.fillStyle = '#09090b';
-      ctx.fillRect(0, 0, width, height);
-
-      drawCoverWithKenBurns(
+      renderCompositionFrame({
         ctx,
-        loadedImages[sceneIdx],
-        width,
-        height,
-        sceneProgress,
-        scene.cameraMotion,
-        1
-      );
-
-      // 0.35s crossfade into next scene
-      if (sceneIdx + 1 < readyScenes.length) {
-        const timeToEnd = scene.endSec - t;
-        if (timeToEnd >= 0 && timeToEnd <= crossfadeSec) {
-          const fadeAlpha = 1 - timeToEnd / crossfadeSec;
-          drawCoverWithKenBurns(
-            ctx,
-            loadedImages[sceneIdx + 1],
-            width,
-            height,
-            0,
-            readyScenes[sceneIdx + 1].cameraMotion,
-            fadeAlpha
-          );
-        }
-      }
-
-      // Optional burned-in captions
-      if (options.burnCaptions) {
-        const activeSeg = options.transcriptSegments.find(
-          (seg) => t >= seg.start && t <= seg.end
-        );
-        const captionText = activeSeg?.text || scene.narrationText;
-        if (captionText) {
-          drawCaptionOverlay(ctx, captionText, width, height);
-        }
-      }
+        canvasW: width,
+        canvasH: height,
+        t,
+        scenes: readyScenes,
+        images: loadedImages,
+        transcriptSegments: options.transcriptSegments,
+        captionStyle: options.captionStyle,
+        crossfadeSec: 0.35,
+      });
 
       const timestampUs = Math.round(t * 1_000_000);
       const frame = new VideoFrame(canvas, { timestamp: timestampUs });

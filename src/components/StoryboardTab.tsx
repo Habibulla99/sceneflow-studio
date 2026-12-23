@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Captions,
@@ -8,18 +8,22 @@ import {
   Film,
   ImagePlus,
   Loader2,
+  Pause,
+  Play,
   RefreshCw,
 } from 'lucide-react';
-import type { CameraMotion, ProjectRecord, SceneItem } from '../types';
+import type { CameraMotion, CaptionStyle, ProjectRecord, SceneItem } from '../types';
 import { formatFilenameTimestamp } from '../lib/srt';
+import { renderCompositionFrame } from '../lib/captionRenderer';
+import { loadImageFromBlob } from '../lib/videoRenderer';
 
 interface StoryboardTabProps {
   project: ProjectRecord;
   driveConfigured: boolean;
   isRendering: boolean;
   renderProgress: { percent: number; label: string };
-  burnCaptions: boolean;
-  onToggleBurnCaptions: (val: boolean) => void;
+  captionStyle: CaptionStyle;
+  onChangeCaptionStyle: (style: CaptionStyle) => void;
   onUpdateScene: (sceneId: number, patch: Partial<SceneItem>) => void;
   onRegenerateScene: (sceneId: number) => Promise<void>;
   onReplaceSceneImage: (sceneId: number, file: File) => void;
@@ -28,6 +32,230 @@ interface StoryboardTabProps {
   onSaveToDrive: () => Promise<void>;
   isSavingDrive: boolean;
 }
+
+function formatClock(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  const mins = Math.floor(s / 60);
+  const secs = s % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+const LivePreviewPlayer: React.FC<{
+  project: ProjectRecord;
+  captionStyle: CaptionStyle;
+}> = ({ project, captionStyle }) => {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const lastFrameTsRef = useRef<number>(0);
+
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [loadedImages, setLoadedImages] = useState<HTMLImageElement[]>([]);
+  const [audioUrl, setAudioUrl] = useState<string | null>(null);
+
+  const readyScenes = useMemo(
+    () => project.scenes.filter((s) => Boolean(s.imageBlob)),
+    [project.scenes]
+  );
+
+  const totalDuration = useMemo(() => {
+    if (readyScenes.length === 0) return 0;
+    return Math.max(readyScenes[readyScenes.length - 1].endSec, 1);
+  }, [readyScenes]);
+
+  const previewW = project.aspectRatio === '9:16' ? 540 : 960;
+  const previewH = project.aspectRatio === '9:16' ? 960 : 540;
+
+  useEffect(() => {
+    if (!project.audioBlob) {
+      setAudioUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(project.audioBlob);
+    setAudioUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [project.audioBlob]);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      if (readyScenes.length === 0) {
+        setLoadedImages([]);
+        return;
+      }
+      try {
+        const imgs = await Promise.all(readyScenes.map((s) => loadImageFromBlob(s.imageBlob!)));
+        if (!cancelled) setLoadedImages(imgs);
+      } catch {
+        if (!cancelled) setLoadedImages([]);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [readyScenes]);
+
+  const drawFrameAt = useCallback(
+    (t: number) => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      renderCompositionFrame({
+        ctx,
+        canvasW: previewW,
+        canvasH: previewH,
+        t,
+        scenes: readyScenes,
+        images: loadedImages,
+        transcriptSegments: project.transcriptSegments,
+        captionStyle,
+        crossfadeSec: 0.35,
+      });
+    },
+    [previewW, previewH, readyScenes, loadedImages, project.transcriptSegments, captionStyle]
+  );
+
+  // Redraw immediately when paused or parameters change
+  useEffect(() => {
+    drawFrameAt(currentTime);
+  }, [currentTime, drawFrameAt]);
+
+  // Playback loop
+  useEffect(() => {
+    if (!isPlaying) {
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+      return;
+    }
+
+    lastFrameTsRef.current = performance.now();
+
+    const tick = (now: number) => {
+      const audio = audioRef.current;
+      let nextTime = currentTime;
+
+      if (audio && audioUrl && !audio.paused) {
+        nextTime = audio.currentTime;
+      } else {
+        const dt = (now - lastFrameTsRef.current) / 1000;
+        lastFrameTsRef.current = now;
+        nextTime = currentTime + dt;
+      }
+
+      if (nextTime >= totalDuration) {
+        setIsPlaying(false);
+        setCurrentTime(0);
+        if (audio) {
+          audio.pause();
+          audio.currentTime = 0;
+        }
+        drawFrameAt(0);
+        return;
+      }
+
+      setCurrentTime(nextTime);
+      drawFrameAt(nextTime);
+      rafRef.current = requestAnimationFrame(tick);
+    };
+
+    rafRef.current = requestAnimationFrame(tick);
+    return () => {
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    };
+  }, [isPlaying, audioUrl, totalDuration, currentTime, drawFrameAt]);
+
+  const togglePlay = async () => {
+    if (readyScenes.length === 0) return;
+    const audio = audioRef.current;
+    if (isPlaying) {
+      audio?.pause();
+      setIsPlaying(false);
+    } else {
+      if (audio && audioUrl) {
+        audio.currentTime = currentTime >= totalDuration ? 0 : currentTime;
+        await audio.play().catch(() => {});
+      }
+      lastFrameTsRef.current = performance.now();
+      setIsPlaying(true);
+    }
+  };
+
+  const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const val = Number(e.target.value);
+    setCurrentTime(val);
+    if (audioRef.current) {
+      audioRef.current.currentTime = val;
+    }
+    drawFrameAt(val);
+  };
+
+  if (readyScenes.length === 0) return null;
+
+  return (
+    <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <div>
+          <h2 className="text-sm font-semibold text-zinc-100">Live Full-Video Preview</h2>
+          <p className="text-[11px] text-zinc-400">
+            Real-time Canvas preview with Ken Burns motion, 0.35s crossfades, and Reels Motion
+            Typography
+          </p>
+        </div>
+        <span className="rounded-full bg-zinc-800 px-2.5 py-1 text-[11px] font-medium text-zinc-300">
+          {project.aspectRatio} • {readyScenes.length} scenes • {formatClock(totalDuration)}
+        </span>
+      </div>
+
+      <div className="flex flex-col items-center gap-3">
+        <div
+          className={`overflow-hidden rounded-xl border border-zinc-800 bg-black shadow-2xl ${
+            project.aspectRatio === '9:16' ? 'w-full max-w-[290px] aspect-[9/16]' : 'w-full max-w-2xl aspect-video'
+          }`}
+        >
+          <canvas
+            ref={canvasRef}
+            width={previewW}
+            height={previewH}
+            onClick={togglePlay}
+            className="h-full w-full cursor-pointer object-contain"
+          />
+        </div>
+
+        {audioUrl && <audio ref={audioRef} src={audioUrl} preload="auto" className="hidden" />}
+
+        <div className="flex w-full max-w-2xl items-center gap-3 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2">
+          <button
+            type="button"
+            onClick={togglePlay}
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-violet-600 text-white hover:bg-violet-500"
+          >
+            {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4 ml-0.5" />}
+          </button>
+
+          <span className="w-11 text-right font-mono text-[11px] text-zinc-300">
+            {formatClock(currentTime)}
+          </span>
+
+          <input
+            type="range"
+            min={0}
+            max={totalDuration}
+            step={0.05}
+            value={Math.min(currentTime, totalDuration)}
+            onChange={handleSeek}
+            className="flex-1 accent-violet-500 cursor-pointer"
+          />
+
+          <span className="w-11 font-mono text-[11px] text-zinc-500">
+            {formatClock(totalDuration)}
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+};
 
 const SceneCard: React.FC<{
   scene: SceneItem;
@@ -54,7 +282,6 @@ const SceneCard: React.FC<{
 
   return (
     <div className="flex flex-col rounded-xl border border-zinc-800 bg-zinc-900/70 overflow-hidden">
-      {/* Image Preview */}
       <div
         className={`relative w-full bg-zinc-950 flex items-center justify-center overflow-hidden ${
           aspectRatio === '9:16' ? 'aspect-[9/16] max-h-80' : 'aspect-video'
@@ -96,7 +323,6 @@ const SceneCard: React.FC<{
         </div>
       </div>
 
-      {/* Controls */}
       <div className="flex flex-1 flex-col gap-3 p-4">
         <div>
           <span className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
@@ -175,8 +401,8 @@ export const StoryboardTab: React.FC<StoryboardTabProps> = ({
   driveConfigured,
   isRendering,
   renderProgress,
-  burnCaptions,
-  onToggleBurnCaptions,
+  captionStyle,
+  onChangeCaptionStyle,
   onUpdateScene,
   onRegenerateScene,
   onReplaceSceneImage,
@@ -206,18 +432,28 @@ export const StoryboardTab: React.FC<StoryboardTabProps> = ({
       {/* Top Export & Render Bar */}
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-zinc-800 bg-zinc-900/80 p-4">
         <div className="flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            onClick={() => onToggleBurnCaptions(!burnCaptions)}
-            className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium transition ${
-              burnCaptions
-                ? 'border-violet-500 bg-violet-500/15 text-violet-200'
-                : 'border-zinc-700 bg-zinc-950 text-zinc-400 hover:text-zinc-200'
-            }`}
-          >
-            <Captions className="h-4 w-4" />
-            Caption Burn-in: {burnCaptions ? 'ON' : 'OFF'}
-          </button>
+          <div className="inline-flex items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5">
+            <Captions className="h-4 w-4 text-violet-400" />
+            <span className="text-xs font-medium text-zinc-400">Captions:</span>
+            <select
+              value={captionStyle}
+              onChange={(e) => onChangeCaptionStyle(e.target.value as CaptionStyle)}
+              className="bg-transparent text-xs font-semibold text-zinc-100 focus:outline-none cursor-pointer"
+            >
+              <option value="bold_pop" className="bg-zinc-900">
+                Bold Pop (Reels)
+              </option>
+              <option value="highlight_pill" className="bg-zinc-900">
+                Highlight Pill
+              </option>
+              <option value="clean_minimal" className="bg-zinc-900">
+                Clean Minimal
+              </option>
+              <option value="off" className="bg-zinc-900">
+                Off (Clean Video)
+              </option>
+            </select>
+          </div>
 
           <span className="text-xs text-zinc-400">
             {readyCount} / {project.scenes.length} scenes ready
@@ -312,6 +548,9 @@ export const StoryboardTab: React.FC<StoryboardTabProps> = ({
           />
         </div>
       )}
+
+      {/* Instant Live Full-Video Preview Player */}
+      <LivePreviewPlayer project={project} captionStyle={captionStyle} />
 
       {/* Scene Cards Grid */}
       {project.scenes.length === 0 ? (

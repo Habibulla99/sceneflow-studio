@@ -7,7 +7,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import type { CfKeyEntry, PipelineProgress, ProjectRecord, SceneItem } from './types';
+import type { CaptionStyle, CfKeyEntry, PipelineProgress, ProjectRecord, SceneItem } from './types';
 import {
   addCfKey,
   deleteCfKey,
@@ -121,7 +121,7 @@ export function App() {
   });
 
   // Render & Export states
-  const [burnCaptions, setBurnCaptions] = useState(true);
+  const [captionStyle, setCaptionStyle] = useState<CaptionStyle>('bold_pop');
   const [isRendering, setIsRendering] = useState(false);
   const [renderProgress, setRenderProgress] = useState({ percent: 0, label: '' });
 
@@ -388,7 +388,7 @@ export function App() {
         scenes: project.scenes,
         transcriptSegments: project.transcriptSegments,
         audioBlob: project.audioBlob,
-        burnCaptions,
+        captionStyle,
         onProgress: (percent, label) => setRenderProgress({ percent, label }),
       });
 
@@ -594,8 +594,8 @@ export function App() {
             driveConfigured={driveConfigured}
             isRendering={isRendering}
             renderProgress={renderProgress}
-            burnCaptions={burnCaptions}
-            onToggleBurnCaptions={setBurnCaptions}
+            captionStyle={captionStyle}
+            onChangeCaptionStyle={setCaptionStyle}
             onUpdateScene={handleUpdateScene}
             onRegenerateScene={handleRegenerateScene}
             onReplaceSceneImage={handleReplaceSceneImage}
