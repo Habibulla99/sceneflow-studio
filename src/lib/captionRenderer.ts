@@ -77,23 +77,23 @@ export function drawCoverWithKenBurns(
     baseH = canvasW / imgAspect;
   }
 
-  let scale = 1.0;
+  let scale = 1.03;
   let offsetX = 0;
-  const maxPan = 0.05;
+  const maxPan = 0.035;
 
   switch (motion) {
     case 'zoom_in':
-      scale = 1.0 + 0.11 * eased;
+      scale = 1.03 + 0.08 * eased; // 1.03 -> 1.11
       break;
     case 'zoom_out':
-      scale = 1.11 - 0.11 * eased;
+      scale = 1.11 - 0.08 * eased;
       break;
     case 'pan_left':
-      scale = 1.1;
+      scale = 1.08;
       offsetX = canvasW * maxPan * (1 - 2 * eased);
       break;
     case 'pan_right':
-      scale = 1.1;
+      scale = 1.08;
       offsetX = canvasW * maxPan * (-1 + 2 * eased);
       break;
   }
@@ -105,9 +105,15 @@ export function drawCoverWithKenBurns(
   const y = (canvasH - drawH) / 2;
 
   // Warm luxury contrast grade on photo scenes
-  ctx.filter = 'contrast(1.06) saturate(0.95) sepia(0.05)';
+  ctx.filter = 'contrast(1.06) saturate(0.92) sepia(0.06)';
   ctx.drawImage(img, x, y, drawW, drawH);
   ctx.filter = 'none';
+
+  // Subtle champagne edge framing on photo B-roll
+  const inset = Math.round(Math.min(canvasW, canvasH) * 0.025);
+  ctx.strokeStyle = 'rgba(212, 175, 55, 0.22)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(inset, inset, canvasW - inset * 2, canvasH - inset * 2);
   ctx.restore();
 }
 
@@ -198,8 +204,8 @@ function drawAudioWaveform(
   const gap = totalW / (barCount * 1.6);
   const barW = Math.max(2, (totalW - gap * (barCount - 1)) / barCount);
   const startX = (canvasW - totalW) / 2;
-  const centerY = isVertical ? canvasH * 0.905 : canvasH * 0.92;
-  const maxBarH = canvasH * (isVertical ? 0.032 : 0.042);
+  const centerY = isVertical ? canvasH * 0.855 : canvasH * 0.9;
+  const maxBarH = canvasH * (isVertical ? 0.028 : 0.038);
   const minBarH = 2;
 
   for (let i = 0; i < barCount; i++) {
@@ -287,7 +293,7 @@ export function drawReelsCaption(
     scaledWidths.reduce((sum, w) => sum + w, 0) +
     scaledSpaceW * Math.max(0, activeChunk.length - 1);
 
-  const anchorY = isVertical ? canvasH * 0.77 : canvasH * 0.81;
+  const anchorY = isVertical ? canvasH * 0.745 : canvasH * 0.79;
   const startX = (canvasW - scaledTotalW) / 2;
 
   if (style === 'highlight_pill' || style === 'clean_minimal') {
