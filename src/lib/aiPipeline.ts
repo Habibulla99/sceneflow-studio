@@ -321,6 +321,76 @@ function normalizeSceneItem(item: Record<string, unknown>, idx: number): SceneIt
   };
 }
 
+/**
+ * Deterministic post-processor enforcing a HARD 2.5-second cap on all "photo" scenes.
+ * Any photo scene longer than 2.5s is split into a <= 2.5s photo hook followed by a
+ * motion_graphic scene, while preventing consecutive identical mgTemplate layouts.
+ */
+function enforceHumanSceneCap(scenes: SceneItem[]): SceneItem[] {
+  const MAX_PHOTO_SEC = 2.5;
+  const result: SceneItem[] = [];
+  let lastMgTemplate: MgTemplate | undefined;
+
+  const pickNextTemplate = (preferred?: MgTemplate): MgTemplate => {
+    if (preferred && preferred !== lastMgTemplate) {
+      lastMgTemplate = preferred;
+      return preferred;
+    }
+    const next = MG_TEMPLATES.find((t) => t !== lastMgTemplate) ?? 'kinetic_title';
+    lastMgTemplate = next;
+    return next;
+  };
+
+  for (const scene of scenes) {
+    const duration = scene.endSec - scene.startSec;
+
+    if (scene.sceneType === 'photo' && duration > MAX_PHOTO_SEC) {
+      const splitPoint = Number((scene.startSec + MAX_PHOTO_SEC).toFixed(2));
+      // 1. <= 2.5s fast cinematic photo cut
+      result.push({
+        ...scene,
+        endSec: splitPoint,
+        sceneType: 'photo',
+        mgTemplate: undefined,
+        mgData: undefined,
+        status: 'pending',
+      });
+
+      // 2. Remainder converted into sleek motion_graphic scene
+      const tpl = pickNextTemplate();
+      result.push({
+        sceneId: 0,
+        startSec: splitPoint,
+        endSec: scene.endSec,
+        sceneType: 'motion_graphic',
+        mgTemplate: tpl,
+        mgData: {
+          badge: 'KEY INSIGHT',
+          headline: scene.narrationText || 'Key Takeaway',
+        },
+        narrationText: scene.narrationText,
+        visualPromptEn: scene.visualPromptEn,
+        cameraMotion: scene.cameraMotion,
+        status: 'done',
+      });
+    } else if (scene.sceneType === 'motion_graphic') {
+      const tpl = pickNextTemplate(scene.mgTemplate);
+      result.push({
+        ...scene,
+        mgTemplate: tpl,
+        status: 'done',
+      });
+    } else {
+      result.push(scene);
+    }
+  }
+
+  return result.map((sc, idx) => ({
+    ...sc,
+    sceneId: idx + 1,
+  }));
+}
+
 function extractJsonArray(rawInput: unknown): unknown[] {
   if (Array.isArray(rawInput)) {
     if (rawInput.length === 0) throw new Error('LLM returned an empty scene array.');
@@ -387,7 +457,7 @@ Your job is to convert Whisper audio timestamp segments into a tightly synced Hy
 
 Rules:
 1. Group the narration into natural 3-7 second scenes aligned to audio pauses. Cover the entire audio timeline from start to finish without gaps.
-2. HYBRID MIX RULE (STRICT): Only 35-40% of scenes should be "photo" (human/character/story moments) and 60-65% MUST be "motion_graphic" (concepts, numbers, warnings, steps, tips, comparisons, summaries).
+2. HYBRID MIX RULE (STRICT): Only 35-40% of scenes should be "photo" (human/character/story moments, MAX 2.5 seconds each) and 60-65% MUST be "motion_graphic" (concepts, numbers, warnings, steps, tips, comparisons, summaries).
 3. For "motion_graphic" scenes:
    - Choose "mgTemplate" from: "kinetic_title" | "stat_counter" | "callout_card" | "bullet_list" | "comparison". Never use the same mgTemplate twice in a row.
    - Provide concise "mgData": { "badge"?: string, "headline"?: string, "highlightValue"?: string, "items"?: string[], "leftLabel"?: string, "rightLabel"?: string }.
@@ -454,7 +524,7 @@ Rules:
       }
 
       const arr = extractJsonArray(rawOutput) as Array<Record<string, unknown>>;
-      return arr.map((item, idx) => normalizeSceneItem(item, idx));
+      return enforceHumanSceneCap(arr.map((item, idx) => normalizeSceneItem(item, idx)));
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       console.warn(`[ScenePlanner] ${model} failed:`, msg);
@@ -490,7 +560,7 @@ export async function transcribeAndPlanWithGemini(params: {
 ${params.optionalScript.trim() ? `Optional reference script: ${params.optionalScript.trim()}\n` : ''}
 Task 1 (Transcription): Transcribe the audio with accurate timestamps. If the audio is in Bangla, write the text strictly in pure Bengali Unicode script (বাংলা লিপি) — NEVER output Hindi/Devanagari. If English, write in English.
 Task 2 (Hybrid Podcast Reels Scene Planning): Group the narration into natural 3-7 second scenes covering 0 to ${durationSec.toFixed(1)} seconds.
-- STRICT HYBRID RATIO: Only 35-40% of scenes should be "photo" (human/character/story moments) and 60-65% MUST be "motion_graphic" (concepts, numbers, warnings, steps, tips, comparisons, summaries).
+- STRICT HYBRID RATIO: Only 35-40% of scenes should be "photo" (human/character/story moments, MAX 2.5 seconds each) and 60-65% MUST be "motion_graphic" (concepts, numbers, warnings, steps, tips, comparisons, summaries).
 - For "motion_graphic" scenes:
   - Pick "mgTemplate" from: "kinetic_title" | "stat_counter" | "callout_card" | "bullet_list" | "comparison". Avoid two consecutive identical mgTemplate layouts.
   - Provide concise "mgData": { "badge"?: string, "headline"?: string, "highlightValue"?: string, "items"?: string[], "leftLabel"?: string, "rightLabel"?: string } in pure Bengali Unicode (বাংলা লিপি) for Bangla audio (or English for English audio).
@@ -567,7 +637,9 @@ Return ONLY a strict JSON object with this exact shape:
     throw new Error('Gemini 2.5 Flash did not return valid scenes.');
   }
 
-  const scenes: SceneItem[] = parsed.scenes.map((item, idx) => normalizeSceneItem(item, idx));
+  const scenes: SceneItem[] = enforceHumanSceneCap(
+    parsed.scenes.map((item, idx) => normalizeSceneItem(item, idx))
+  );
 
   const segments: WhisperSegment[] = Array.isArray(parsed.segments) && parsed.segments.length > 0
     ? parsed.segments

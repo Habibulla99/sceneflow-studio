@@ -104,7 +104,10 @@ export function drawCoverWithKenBurns(
   const x = (canvasW - drawW) / 2 + offsetX + extraOffsetX;
   const y = (canvasH - drawH) / 2;
 
+  // Warm luxury contrast grade on photo scenes
+  ctx.filter = 'contrast(1.06) saturate(0.95) sepia(0.05)';
   ctx.drawImage(img, x, y, drawW, drawH);
+  ctx.filter = 'none';
   ctx.restore();
 }
 
@@ -165,17 +168,17 @@ function drawFloatingParticles(
 function drawTopProgressBar(
   ctx: CanvasRenderingContext2D,
   canvasW: number,
-  canvasH: number,
+  _canvasH: number,
   progress: number
 ): void {
   ctx.save();
-  const barH = Math.max(4, Math.round(canvasH * 0.004));
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.15)';
+  const barH = 2; // Whisper-thin 2px champagne-gold hairline
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.10)';
   ctx.fillRect(0, 0, canvasW, barH);
 
   const grad = ctx.createLinearGradient(0, 0, canvasW, 0);
-  grad.addColorStop(0, '#8b5cf6');
-  grad.addColorStop(1, '#22d3ee');
+  grad.addColorStop(0, '#D4AF37');
+  grad.addColorStop(1, '#E2C275');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, canvasW * Math.max(0, Math.min(1, progress)), barH);
   ctx.restore();
@@ -189,26 +192,27 @@ function drawAudioWaveform(
   energy: number
 ): void {
   ctx.save();
-  const barCount = 28;
+  const barCount = 32;
   const isVertical = canvasW < canvasH;
-  const totalW = canvasW * (isVertical ? 0.62 : 0.36);
-  const gap = totalW / (barCount * 1.8);
-  const barW = (totalW - gap * (barCount - 1)) / barCount;
+  const totalW = canvasW * (isVertical ? 0.56 : 0.32);
+  const gap = totalW / (barCount * 1.6);
+  const barW = Math.max(2, (totalW - gap * (barCount - 1)) / barCount);
   const startX = (canvasW - totalW) / 2;
   const centerY = isVertical ? canvasH * 0.905 : canvasH * 0.92;
-  const maxBarH = canvasH * (isVertical ? 0.042 : 0.055);
-  const minBarH = Math.max(3, maxBarH * 0.12);
+  const maxBarH = canvasH * (isVertical ? 0.032 : 0.042);
+  const minBarH = 2;
 
   for (let i = 0; i < barCount; i++) {
     const distFromCenter = Math.abs(i - (barCount - 1) / 2) / (barCount / 2);
-    const envelope = 1 - distFromCenter * 0.55;
-    const wave = 0.55 + 0.45 * Math.sin(t * 11 + i * 0.65);
+    const envelope = 1 - distFromCenter * 0.6;
+    const wave = 0.55 + 0.45 * Math.sin(t * 10 + i * 0.6);
     const level = Math.max(0.08, energy * envelope * wave);
     const h = minBarH + (maxBarH - minBarH) * level;
     const x = startX + i * (barW + gap);
     const y = centerY - h / 2;
 
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(167, 139, 250, 0.9)' : 'rgba(34, 211, 238, 0.9)';
+    ctx.fillStyle =
+      i % 2 === 0 ? 'rgba(212, 175, 55, 0.85)' : 'rgba(226, 194, 117, 0.65)';
     ctx.beginPath();
     ctx.roundRect(x, y, barW, h, barW / 2);
     ctx.fill();
@@ -288,21 +292,21 @@ export function drawReelsCaption(
 
   if (style === 'highlight_pill' || style === 'clean_minimal') {
     const padX = effectiveFontSize * 0.55;
-    const padY = effectiveFontSize * 0.38;
+    const padY = effectiveFontSize * 0.36;
     const boxW = scaledTotalW + padX * 2;
     const boxH = effectiveFontSize * 1.38 + padY * 2;
     const boxX = (canvasW - boxW) / 2;
     const boxY = anchorY - boxH / 2;
 
     ctx.fillStyle =
-      style === 'highlight_pill' ? 'rgba(9, 9, 11, 0.8)' : 'rgba(9, 9, 11, 0.65)';
+      style === 'highlight_pill' ? 'rgba(9, 9, 11, 0.78)' : 'rgba(9, 9, 11, 0.62)';
     ctx.beginPath();
-    ctx.roundRect(boxX, boxY, boxW, boxH, effectiveFontSize * 0.36);
+    ctx.roundRect(boxX, boxY, boxW, boxH, effectiveFontSize * 0.34);
     ctx.fill();
 
     if (style === 'highlight_pill') {
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
-      ctx.lineWidth = Math.max(1.5, effectiveFontSize * 0.04);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+      ctx.lineWidth = 1;
       ctx.stroke();
     }
   }
@@ -321,36 +325,39 @@ export function drawReelsCaption(
     }
 
     if (style === 'highlight_pill' && isActive) {
-      const pillPadX = effectiveFontSize * 0.22;
-      const pillPadY = effectiveFontSize * 0.18;
-      ctx.fillStyle = '#7c3aed';
+      const pillPadX = effectiveFontSize * 0.2;
+      const pillPadY = effectiveFontSize * 0.16;
+      ctx.fillStyle = 'rgba(212, 175, 55, 0.25)';
+      ctx.strokeStyle = 'rgba(212, 175, 55, 0.6)';
+      ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.roundRect(
         -wWidth / 2 - pillPadX,
         -effectiveFontSize * 0.62 - pillPadY * 0.3,
         wWidth + pillPadX * 2,
         effectiveFontSize * 1.24 + pillPadY * 0.6,
-        effectiveFontSize * 0.22
+        effectiveFontSize * 0.2
       );
       ctx.fill();
+      ctx.stroke();
     }
 
     if (style === 'bold_pop') {
       ctx.lineJoin = 'round';
       ctx.miterLimit = 2;
-      ctx.strokeStyle = 'rgba(0, 0, 0, 0.94)';
-      ctx.lineWidth = Math.max(4.5, effectiveFontSize * 0.19);
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.9)';
-      ctx.shadowBlur = effectiveFontSize * 0.28;
-      ctx.shadowOffsetY = effectiveFontSize * 0.08;
+      ctx.strokeStyle = 'rgba(9, 9, 11, 0.92)';
+      ctx.lineWidth = Math.max(3.5, effectiveFontSize * 0.14);
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
+      ctx.shadowBlur = effectiveFontSize * 0.25;
+      ctx.shadowOffsetY = effectiveFontSize * 0.06;
       ctx.strokeText(word, -wWidth / 2, 0);
-      ctx.fillStyle = isActive ? '#fde047' : '#ffffff';
+      ctx.fillStyle = isActive ? '#E2C275' : '#F5F2EB';
       ctx.fillText(word, -wWidth / 2, 0);
     } else if (style === 'highlight_pill') {
-      ctx.fillStyle = isActive ? '#ffffff' : '#e4e4e7';
+      ctx.fillStyle = isActive ? '#E2C275' : '#F5F2EB';
       ctx.fillText(word, -wWidth / 2, 0);
     } else {
-      ctx.fillStyle = isActive ? '#22d3ee' : '#f4f4f5';
+      ctx.fillStyle = isActive ? '#E2C275' : '#F5F2EB';
       ctx.fillText(word, -wWidth / 2, 0);
     }
 
@@ -423,7 +430,7 @@ export function renderCompositionFrame(opts: CompositionFrameOptions): void {
     podcastMode = true,
     rmsEnvelope,
     fps = 30,
-    crossfadeSec = 0.4,
+    crossfadeSec = 0.35,
   } = opts;
 
   ctx.fillStyle = '#09090b';
