@@ -1,4 +1,4 @@
-import type { MgTemplate, SceneItem, StylePresetId } from '../types';
+import type { ContentNicheId, MgTemplate, SceneItem, StylePresetId } from '../types';
 
 export interface ColorTheme {
   bgDeep: string;
@@ -74,7 +74,73 @@ export const COLOR_THEMES: Record<StylePresetId, ColorTheme> = {
   },
 };
 
-export function getColorTheme(preset?: StylePresetId): ColorTheme {
+export const NICHE_COLOR_THEMES: Partial<Record<ContentNicheId, ColorTheme>> = {
+  marketing_sales: {
+    bgDeep: '#09090B',
+    bgMid: '#141318',
+    ivory: '#F5F2EB',
+    accent: '#D8B458',
+    secondaryGlow: '#3D2E14',
+    slate: '#9B9CA6',
+    glassBg: 'rgba(255, 255, 255, 0.03)',
+    glassBorder: 'rgba(255, 255, 255, 0.09)',
+  },
+  real_estate: {
+    bgDeep: '#080D0B',
+    bgMid: '#121C17',
+    ivory: '#F4F1EA',
+    accent: '#DFB962',
+    secondaryGlow: '#1F3026',
+    slate: '#9B9CA6',
+    glassBg: 'rgba(255, 255, 255, 0.03)',
+    glassBorder: 'rgba(255, 255, 255, 0.09)',
+  },
+  corporate_growth: {
+    bgDeep: '#07090E',
+    bgMid: '#111622',
+    ivory: '#F2F4F8',
+    accent: '#93C5FD',
+    secondaryGlow: '#1A2639',
+    slate: '#9B9CA6',
+    glassBg: 'rgba(255, 255, 255, 0.03)',
+    glassBorder: 'rgba(255, 255, 255, 0.09)',
+  },
+  online_teaching: {
+    bgDeep: '#080A16',
+    bgMid: '#12162E',
+    ivory: '#F5F6FA',
+    accent: '#5CE1E6',
+    secondaryGlow: '#1C2A4A',
+    slate: '#9B9CA6',
+    glassBg: 'rgba(255, 255, 255, 0.035)',
+    glassBorder: 'rgba(255, 255, 255, 0.10)',
+  },
+  humanitarian: {
+    bgDeep: '#0C0A08',
+    bgMid: '#1A1510',
+    ivory: '#F6EFE6',
+    accent: '#E6A960',
+    secondaryGlow: '#3A2714',
+    slate: '#9B9CA6',
+    glassBg: 'rgba(255, 255, 255, 0.03)',
+    glassBorder: 'rgba(255, 255, 255, 0.09)',
+  },
+  politics_policy: {
+    bgDeep: '#0A0B0E',
+    bgMid: '#15171E',
+    ivory: '#F4F1EA',
+    accent: '#D95B5B',
+    secondaryGlow: '#35191B',
+    slate: '#9B9CA6',
+    glassBg: 'rgba(255, 255, 255, 0.03)',
+    glassBorder: 'rgba(255, 255, 255, 0.09)',
+  },
+};
+
+export function getColorTheme(preset?: StylePresetId, niche?: ContentNicheId): ColorTheme {
+  if (niche && niche !== 'auto' && NICHE_COLOR_THEMES[niche]) {
+    return NICHE_COLOR_THEMES[niche]!;
+  }
   return (preset && COLOR_THEMES[preset]) || COLOR_THEMES.cinematic;
 }
 
@@ -1967,6 +2033,581 @@ function renderChapterStamp(
   );
 }
 
+/**
+ * Template 19: Sales Funnel
+ * 3-4 tapered horizontal trapezoid tiers narrowing downward (Reach -> Leads -> Sales),
+ * staggered fill reveal with percentage/label beside each tier.
+ */
+function renderSalesFunnel(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  scene: SceneItem,
+  progress: number,
+  scaleUnit: number,
+  theme: ColorTheme
+): void {
+  const isVert = W < H;
+  const title = scene.mgData?.headline || scene.mgData?.badge || 'CONVERSION FUNNEL';
+  const items =
+    scene.mgData?.items && scene.mgData.items.length >= 2
+      ? scene.mgData.items.slice(0, 4)
+      : ['Awareness', 'Interest', 'Conversion'];
+  const vals = items.map((_, i) => {
+    const raw = scene.mgData?.chartValues?.[i];
+    return typeof raw === 'number' && Number.isFinite(raw) ? raw : [100, 42, 18, 8][i] ?? 10;
+  });
+
+  const maxW = W * (isVert ? 0.78 : 0.5);
+  const tierH = Math.round((isVert ? 82 : 70) * scaleUnit);
+  const gap = Math.round(12 * scaleUnit);
+  const totalH = items.length * tierH + (items.length - 1) * gap;
+  const startY = H * (isVert ? 0.41 : 0.42) - totalH / 2 + 16 * scaleUnit;
+
+  drawKineticEyebrow(
+    ctx,
+    title,
+    W / 2,
+    startY - 38 * scaleUnit,
+    Math.round(22 * scaleUnit),
+    progress,
+    14 * scaleUnit,
+    theme,
+    'center'
+  );
+
+  const labelFont = Math.round((isVert ? 28 : 24) * scaleUnit);
+  items.forEach((label, idx) => {
+    const p = easeOutExpo((progress - (0.08 + idx * 0.09)) / 0.28);
+    const y = startY + idx * (tierH + gap) + (1 - p) * 18 * scaleUnit;
+    const topFrac = 1 - idx * 0.18;
+    const botFrac = 1 - (idx + 1) * 0.18;
+    const topW = maxW * topFrac;
+    const botW = maxW * Math.max(0.28, botFrac);
+    const isFinal = idx === items.length - 1;
+
+    ctx.save();
+    ctx.globalAlpha *= p;
+    ctx.fillStyle = isFinal ? rgba(theme.accent, 0.16) : theme.glassBg;
+    ctx.strokeStyle = isFinal ? rgba(theme.accent, 0.65) : theme.glassBorder;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(W / 2 - topW / 2, y);
+    ctx.lineTo(W / 2 + topW / 2, y);
+    ctx.lineTo(W / 2 + botW / 2, y + tierH);
+    ctx.lineTo(W / 2 - botW / 2, y + tierH);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.font = `600 ${labelFont}px "Hind Siliguri", "Inter", sans-serif`;
+    ctx.fillStyle = isFinal ? theme.accent : theme.ivory;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`${label}  ·  ${vals[idx]}%`, W / 2, y + tierH / 2);
+    ctx.restore();
+  });
+}
+
+/**
+ * Template 20: Location Pin Card (Real Estate & Land Marketing)
+ * Minimal map-grid backdrop with pulsing radar ring + gold location pin icon,
+ * property/region headline, and 2-3 key spec pills.
+ */
+function renderLocationPinCard(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  scene: SceneItem,
+  progress: number,
+  t: number,
+  scaleUnit: number,
+  theme: ColorTheme
+): void {
+  const isVert = W < H;
+  const centerY = H * (isVert ? 0.38 : 0.4);
+  const badge = scene.mgData?.badge || 'PRIME LOCATION';
+  const title = scene.mgData?.headline || scene.narrationText || 'Featured Property';
+  const specs =
+    scene.mgData?.items && scene.mgData.items.length > 0
+      ? scene.mgData.items.slice(0, 3)
+      : ['Prime Plot', 'High ROI'];
+
+  // Pulsing concentric radar rings around pin
+  const pinY = centerY - 96 * scaleUnit;
+  const radarPulse = (t * 0.7) % 1;
+  ctx.save();
+  ctx.strokeStyle = rgba(theme.accent, 0.35 * (1 - radarPulse));
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(W / 2, pinY, (24 + radarPulse * 56) * scaleUnit, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Sleek vector location pin
+  const pinP = easeOutBack((progress - 0.04) / 0.24);
+  ctx.translate(W / 2, pinY);
+  ctx.scale(pinP, pinP);
+  ctx.fillStyle = rgba(theme.accent, 0.18);
+  ctx.strokeStyle = theme.accent;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(0, -8 * scaleUnit, 18 * scaleUnit, Math.PI, 0);
+  ctx.lineTo(0, 22 * scaleUnit);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = theme.accent;
+  ctx.beginPath();
+  ctx.arc(0, -8 * scaleUnit, 6 * scaleUnit, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  drawKineticEyebrow(
+    ctx,
+    badge,
+    W / 2,
+    pinY + 52 * scaleUnit,
+    Math.round(20 * scaleUnit),
+    progress,
+    12 * scaleUnit,
+    theme,
+    'center'
+  );
+
+  const titleFont = Math.round((isVert ? 54 : 46) * scaleUnit);
+  const lineH = titleFont * 1.38;
+  ctx.save();
+  ctx.font = `700 ${titleFont}px "Hind Siliguri", "Inter", sans-serif`;
+  const lines = wrapLines(ctx, title, W * 0.8, 2);
+  ctx.restore();
+
+  drawBaselineMaskedLines(
+    ctx,
+    lines,
+    W / 2,
+    pinY + 108 * scaleUnit,
+    lineH,
+    titleFont,
+    progress,
+    theme,
+    0.14,
+    0.08,
+    'center',
+    0,
+    W,
+    false
+  );
+
+  // Spec pills row
+  const pillY = pinY + 108 * scaleUnit + lines.length * lineH + 22 * scaleUnit;
+  const pillFont = Math.round(24 * scaleUnit);
+  ctx.save();
+  ctx.font = `600 ${pillFont}px "Hind Siliguri", "Inter", sans-serif`;
+  const pillWidths = specs.map((s) => ctx.measureText(s).width + 36 * scaleUnit);
+  const gap = 14 * scaleUnit;
+  const totalW = pillWidths.reduce((a, b) => a + b, 0) + gap * Math.max(0, specs.length - 1);
+  let px = (W - totalW) / 2;
+
+  specs.forEach((s, idx) => {
+    const sp = easeOutExpo((progress - (0.24 + idx * 0.07)) / 0.24);
+    const pw = pillWidths[idx];
+    const ph = 46 * scaleUnit;
+    ctx.save();
+    ctx.globalAlpha *= sp;
+    ctx.fillStyle = theme.glassBg;
+    ctx.strokeStyle = rgba(theme.accent, 0.4);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(px, pillY + (1 - sp) * 14 * scaleUnit, pw, ph, ph / 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = theme.ivory;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(s, px + pw / 2, pillY + (1 - sp) * 14 * scaleUnit + ph / 2);
+    ctx.restore();
+    px += pw + gap;
+  });
+  ctx.restore();
+}
+
+/**
+ * Template 21: SWOT Matrix
+ * Ultra-clean 2x2 glass grid separated by thin 1px crosshair hairlines drawing
+ * from center outward, revealing 4 concise strategic points.
+ */
+function renderSwotMatrix(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  scene: SceneItem,
+  progress: number,
+  scaleUnit: number,
+  theme: ColorTheme
+): void {
+  const isVert = W < H;
+  const opticalCenterY = H * (isVert ? 0.41 : 0.42);
+  const title = scene.mgData?.headline || scene.mgData?.badge || 'STRATEGIC MATRIX';
+  const items =
+    scene.mgData?.items && scene.mgData.items.length >= 4
+      ? scene.mgData.items.slice(0, 4)
+      : [
+          scene.mgData?.items?.[0] || 'Strength',
+          scene.mgData?.items?.[1] || 'Weakness',
+          scene.mgData?.items?.[2] || 'Opportunity',
+          scene.mgData?.items?.[3] || 'Threat',
+        ];
+  const tags = ['S', 'W', 'O', 'T'];
+
+  const gridW = W * (isVert ? 0.84 : 0.62);
+  const gridH = H * (isVert ? 0.34 : 0.42);
+  const leftX = (W - gridW) / 2;
+  const topY = opticalCenterY - gridH / 2 + 16 * scaleUnit;
+  const cellW = gridW / 2;
+  const cellH = gridH / 2;
+
+  drawKineticEyebrow(
+    ctx,
+    title,
+    W / 2,
+    topY - 36 * scaleUnit,
+    Math.round(22 * scaleUnit),
+    progress,
+    14 * scaleUnit,
+    theme,
+    'center'
+  );
+
+  // Crosshair hairlines drawing from center outward
+  const crossP = easeOutExpo((progress - 0.06) / 0.26);
+  ctx.save();
+  ctx.strokeStyle = rgba(theme.accent, 0.45);
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(W / 2 - (gridW / 2) * crossP, topY + cellH);
+  ctx.lineTo(W / 2 + (gridW / 2) * crossP, topY + cellH);
+  ctx.moveTo(W / 2, topY + cellH - (gridH / 2) * crossP);
+  ctx.lineTo(W / 2, topY + cellH + (gridH / 2) * crossP);
+  ctx.stroke();
+  ctx.restore();
+
+  const itemFont = Math.round((isVert ? 30 : 26) * scaleUnit);
+  const tagFont = Math.round(20 * scaleUnit);
+
+  items.forEach((text, idx) => {
+    const col = idx % 2;
+    const row = Math.floor(idx / 2);
+    const cx = leftX + col * cellW;
+    const cy = topY + row * cellH;
+    const p = easeOutExpo((progress - (0.12 + idx * 0.07)) / 0.24);
+
+    ctx.save();
+    ctx.globalAlpha *= p;
+    ctx.fillStyle = theme.glassBg;
+    ctx.fillRect(cx + 6 * scaleUnit, cy + 6 * scaleUnit, cellW - 12 * scaleUnit, cellH - 12 * scaleUnit);
+
+    ctx.font = `700 ${tagFont}px "Inter", sans-serif`;
+    ctx.fillStyle = theme.accent;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillText(tags[idx], cx + 22 * scaleUnit, cy + 18 * scaleUnit);
+
+    ctx.font = `600 ${itemFont}px "Hind Siliguri", "Inter", sans-serif`;
+    ctx.fillStyle = theme.ivory;
+    const lines = wrapLines(ctx, text, cellW - 44 * scaleUnit, 2);
+    lines.forEach((l, li) =>
+      ctx.fillText(l, cx + 22 * scaleUnit, cy + 48 * scaleUnit + li * itemFont * 1.35)
+    );
+    ctx.restore();
+  });
+}
+
+/**
+ * Template 22: Lesson Framework (Online Teaching & Courses)
+ * Luxury educator card with MODULE badge, bold concept title, animated divider,
+ * and highlighted KEY TAKEAWAY footer strip.
+ */
+function renderLessonFramework(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  scene: SceneItem,
+  progress: number,
+  scaleUnit: number,
+  theme: ColorTheme
+): void {
+  const isVert = W < H;
+  const opticalCenterY = H * (isVert ? 0.41 : 0.42);
+  const badge = scene.mgData?.badge || 'MODULE 01';
+  const concept = scene.mgData?.headline || scene.narrationText || 'Core Concept';
+  const takeaway = scene.mgData?.items?.[0] || scene.mgData?.rightLabel || 'Key Takeaway';
+
+  const cardW = W * (isVert ? 0.84 : 0.62);
+  const pad = Math.round(52 * scaleUnit);
+  const titleFont = Math.round((isVert ? 48 : 42) * scaleUnit);
+  const takeawayFont = Math.round((isVert ? 30 : 26) * scaleUnit);
+
+  ctx.save();
+  ctx.font = `700 ${titleFont}px "Hind Siliguri", "Inter", sans-serif`;
+  const lines = wrapLines(ctx, concept, cardW - pad * 2, 3);
+  ctx.restore();
+
+  const footerH = Math.round(86 * scaleUnit);
+  const cardH = Math.min(
+    H * 0.46,
+    pad * 1.6 + 44 * scaleUnit + lines.length * titleFont * 1.38 + footerH
+  );
+  const cardX = (W - cardW) / 2;
+  const cardY = opticalCenterY - cardH / 2;
+
+  const cardP = easeOutExpo(progress / 0.26);
+  ctx.save();
+  ctx.globalAlpha *= cardP;
+  ctx.fillStyle = theme.glassBg;
+  ctx.strokeStyle = theme.glassBorder;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(cardX, cardY, cardW, cardH, 18 * scaleUnit);
+  ctx.fill();
+  ctx.stroke();
+
+  drawKineticEyebrow(
+    ctx,
+    badge,
+    cardX + pad,
+    cardY + pad * 0.8,
+    Math.round(20 * scaleUnit),
+    progress,
+    12 * scaleUnit,
+    theme,
+    'left'
+  );
+
+  drawBaselineMaskedLines(
+    ctx,
+    lines,
+    cardX + pad,
+    cardY + pad * 0.8 + 48 * scaleUnit + titleFont * 0.5,
+    titleFont * 1.38,
+    titleFont,
+    progress,
+    theme,
+    0.12,
+    0.07,
+    'left',
+    cardX,
+    cardW,
+    false
+  );
+
+  // Highlighted takeaway footer strip
+  const footP = easeOutExpo((progress - 0.24) / 0.26);
+  const footY = cardY + cardH - footerH;
+  ctx.save();
+  ctx.globalAlpha *= footP;
+  ctx.fillStyle = rgba(theme.accent, 0.1);
+  ctx.beginPath();
+  ctx.roundRect(cardX, footY, cardW, footerH, [0, 0, 18 * scaleUnit, 18 * scaleUnit]);
+  ctx.fill();
+
+  ctx.fillStyle = theme.accent;
+  ctx.fillRect(cardX, footY, cardW * footP, 1.5);
+
+  ctx.font = `600 ${takeawayFont}px "Hind Siliguri", "Inter", sans-serif`;
+  ctx.fillStyle = theme.ivory;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(`→  ${takeaway}`, cardX + pad, footY + footerH / 2);
+  ctx.restore();
+  ctx.restore();
+}
+
+/**
+ * Template 23: Impact Counter (Humanitarian Leadership)
+ * Warm luminous breathing halo behind a monumental centered impact metric,
+ * thin expanding arc, and dignified mission caption below.
+ */
+function renderImpactCounter(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  scene: SceneItem,
+  progress: number,
+  t: number,
+  scaleUnit: number,
+  theme: ColorTheme
+): void {
+  const isVert = W < H;
+  const centerY = H * (isVert ? 0.39 : 0.41);
+  const val = scene.mgData?.highlightValue || '10,000+';
+  const badge = scene.mgData?.badge || 'HUMAN IMPACT';
+  const caption = scene.mgData?.headline || scene.narrationText || '';
+
+  // Warm luminous breathing radial halo
+  const breath = 0.9 + 0.1 * Math.sin(t * 1.4);
+  const haloGrad = ctx.createRadialGradient(W / 2, centerY, 0, W / 2, centerY, 240 * scaleUnit * breath);
+  haloGrad.addColorStop(0, rgba(theme.accent, 0.2));
+  haloGrad.addColorStop(1, rgba(theme.bgDeep, 0));
+  ctx.save();
+  ctx.fillStyle = haloGrad;
+  ctx.beginPath();
+  ctx.arc(W / 2, centerY, 240 * scaleUnit * breath, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  drawKineticEyebrow(
+    ctx,
+    badge,
+    W / 2,
+    centerY - 120 * scaleUnit,
+    Math.round(22 * scaleUnit),
+    progress,
+    14 * scaleUnit,
+    theme,
+    'center'
+  );
+
+  // Monumental metric
+  const valP = easeOutBack((progress - 0.1) / 0.3);
+  const valFont = Math.round((isVert ? 94 : 82) * scaleUnit);
+  ctx.save();
+  ctx.globalAlpha *= clamp01(valP * 1.3);
+  ctx.font = `800 ${valFont}px "Hind Siliguri", "Inter", sans-serif`;
+  ctx.fillStyle = theme.accent;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.translate(W / 2, centerY - 18 * scaleUnit);
+  ctx.scale(0.9 + 0.1 * valP, 0.9 + 0.1 * valP);
+  ctx.fillText(val, 0, 0);
+  ctx.restore();
+
+  // Thin expanding arc under metric
+  const arcP = easeOutExpo((progress - 0.18) / 0.3);
+  ctx.save();
+  ctx.strokeStyle = rgba(theme.accent, 0.55);
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(
+    W / 2,
+    centerY - 18 * scaleUnit,
+    140 * scaleUnit,
+    Math.PI * 0.25,
+    Math.PI * 0.25 + Math.PI * 0.5 * arcP
+  );
+  ctx.stroke();
+  ctx.restore();
+
+  const capFont = Math.round(32 * scaleUnit);
+  ctx.save();
+  ctx.font = `400 ${capFont}px "Hind Siliguri", "Inter", sans-serif`;
+  const lines = wrapLines(ctx, caption, W * 0.78, 3);
+  ctx.restore();
+
+  drawBaselineMaskedLines(
+    ctx,
+    lines,
+    W / 2,
+    centerY + 135 * scaleUnit,
+    capFont * 1.38,
+    capFont,
+    progress,
+    theme,
+    0.22,
+    0.07,
+    'center',
+    0,
+    W,
+    false
+  );
+}
+
+/**
+ * Template 24: Editorial Breaking (Politics & Public Policy)
+ * Refined news/commentary frame — crisp horizontal accent rule, tracked uppercase
+ * category tag, bold neutral headline, and subtle source/context footer line.
+ */
+function renderEditorialBreaking(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  scene: SceneItem,
+  progress: number,
+  scaleUnit: number,
+  theme: ColorTheme
+): void {
+  const isVert = W < H;
+  const opticalCenterY = H * (isVert ? 0.41 : 0.42);
+  const tag = (scene.mgData?.badge || 'ANALYSIS').toUpperCase();
+  const headline = scene.mgData?.headline || scene.narrationText || '';
+  const source = scene.mgData?.items?.[0] || scene.mgData?.rightLabel || 'Policy Brief';
+
+  const blockW = W * (isVert ? 0.84 : 0.64);
+  const leftX = (W - blockW) / 2;
+  const headFont = Math.round((isVert ? 56 : 48) * scaleUnit);
+  const lineH = headFont * 1.38;
+
+  ctx.save();
+  ctx.font = `700 ${headFont}px "Hind Siliguri", "Inter", sans-serif`;
+  const lines = wrapLines(ctx, headline, blockW, 4);
+  ctx.restore();
+
+  const totalH = 44 * scaleUnit + lines.length * lineH + 56 * scaleUnit;
+  const topY = opticalCenterY - totalH / 2;
+
+  // Crisp top horizontal accent rule
+  const ruleP = easeOutExpo(progress / 0.24);
+  ctx.save();
+  ctx.fillStyle = theme.accent;
+  ctx.fillRect(leftX, topY, blockW * ruleP, 3);
+  ctx.restore();
+
+  drawKineticEyebrow(
+    ctx,
+    tag,
+    leftX,
+    topY + 26 * scaleUnit,
+    Math.round(20 * scaleUnit),
+    progress,
+    10 * scaleUnit,
+    theme,
+    'left'
+  );
+
+  drawBaselineMaskedLines(
+    ctx,
+    lines,
+    leftX,
+    topY + 64 * scaleUnit + lineH * 0.45,
+    lineH,
+    headFont,
+    progress,
+    theme,
+    0.12,
+    0.07,
+    'left',
+    leftX,
+    blockW,
+    false
+  );
+
+  // Subtle source/context footer line
+  const footY = topY + 64 * scaleUnit + lines.length * lineH + 22 * scaleUnit;
+  const footP = easeOutExpo((progress - 0.26) / 0.24);
+  ctx.save();
+  ctx.globalAlpha *= footP;
+  ctx.fillStyle = theme.glassBorder;
+  ctx.fillRect(leftX, footY, blockW * footP, 1);
+
+  ctx.font = `600 ${Math.round(24 * scaleUnit)}px "Hind Siliguri", "Inter", sans-serif`;
+  ctx.fillStyle = theme.slate;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillText(source, leftX, footY + 14 * scaleUnit);
+  ctx.restore();
+}
+
 export function renderMotionGraphicScene(
   ctx: CanvasRenderingContext2D,
   canvasW: number,
@@ -1976,10 +2617,11 @@ export function renderMotionGraphicScene(
   t: number,
   alpha = 1,
   stylePreset?: StylePresetId,
-  audioEnergy = 0.2
+  audioEnergy = 0.2,
+  contentNiche?: ContentNicheId
 ): void {
   const scaleUnit = Math.min(canvasW, canvasH) / 1080;
-  const theme = getColorTheme(stylePreset);
+  const theme = getColorTheme(stylePreset, contentNiche);
 
   ctx.save();
   ctx.globalAlpha = alpha;
@@ -2063,6 +2705,24 @@ export function renderMotionGraphicScene(
       break;
     case 'chapter_stamp':
       renderChapterStamp(ctx, canvasW, canvasH, scene, progress, t, scaleUnit, theme);
+      break;
+    case 'sales_funnel':
+      renderSalesFunnel(ctx, canvasW, canvasH, scene, progress, scaleUnit, theme);
+      break;
+    case 'location_pin_card':
+      renderLocationPinCard(ctx, canvasW, canvasH, scene, progress, t, scaleUnit, theme);
+      break;
+    case 'swot_matrix':
+      renderSwotMatrix(ctx, canvasW, canvasH, scene, progress, scaleUnit, theme);
+      break;
+    case 'lesson_framework':
+      renderLessonFramework(ctx, canvasW, canvasH, scene, progress, scaleUnit, theme);
+      break;
+    case 'impact_counter':
+      renderImpactCounter(ctx, canvasW, canvasH, scene, progress, t, scaleUnit, theme);
+      break;
+    case 'editorial_breaking':
+      renderEditorialBreaking(ctx, canvasW, canvasH, scene, progress, scaleUnit, theme);
       break;
     case 'kinetic_title':
     default:

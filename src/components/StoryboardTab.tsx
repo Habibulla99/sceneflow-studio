@@ -155,6 +155,7 @@ const LivePreviewPlayer: React.FC<{
         transcriptSegments: project.transcriptSegments,
         captionStyle,
         stylePreset: project.stylePreset,
+        contentNiche: project.contentNiche,
         podcastMode,
         rmsEnvelope,
         fps: 30,
@@ -169,6 +170,7 @@ const LivePreviewPlayer: React.FC<{
       imagesBySceneId,
       project.transcriptSegments,
       project.stylePreset,
+      project.contentNiche,
       captionStyle,
       podcastMode,
       rmsEnvelope,
@@ -333,16 +335,31 @@ const MG_TEMPLATE_LABELS: Record<MgTemplate, string> = {
   warning_alert: 'Warning Alert',
   pyramid_hierarchy: 'Pyramid Hierarchy',
   chapter_stamp: 'Chapter Stamp',
+  sales_funnel: 'Sales Funnel',
+  location_pin_card: 'Location Pin Card',
+  swot_matrix: 'SWOT Matrix',
+  lesson_framework: 'Lesson Framework',
+  impact_counter: 'Impact Counter',
+  editorial_breaking: 'Editorial Breaking',
 };
 
 const SceneCard: React.FC<{
   scene: SceneItem;
   aspectRatio: '9:16' | '16:9';
   stylePreset: ProjectRecord['stylePreset'];
+  contentNiche?: ProjectRecord['contentNiche'];
   onUpdateScene: (sceneId: number, patch: Partial<SceneItem>) => void;
   onRegenerateScene: (sceneId: number) => Promise<void>;
   onReplaceSceneImage: (sceneId: number, file: File) => void;
-}> = ({ scene, aspectRatio, stylePreset, onUpdateScene, onRegenerateScene, onReplaceSceneImage }) => {
+}> = ({
+  scene,
+  aspectRatio,
+  stylePreset,
+  contentNiche,
+  onUpdateScene,
+  onRegenerateScene,
+  onReplaceSceneImage,
+}) => {
   const [imgUrl, setImgUrl] = useState<string | null>(null);
   const mgCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -371,9 +388,10 @@ const SceneCard: React.FC<{
       1.5,
       1,
       stylePreset,
-      0.3
+      0.3,
+      contentNiche
     );
-  }, [scene, stylePreset]);
+  }, [scene, stylePreset, contentNiche]);
 
   const timeRange = `${formatFilenameTimestamp(scene.startSec).replace('-', ':')} → ${formatFilenameTimestamp(
     scene.endSec
@@ -480,9 +498,11 @@ const SceneCard: React.FC<{
               <option value="mg:quote_pull">MG: Quote Pull</option>
               <option value="mg:callout_card">MG: Callout Card</option>
               <option value="mg:chapter_stamp">MG: Chapter Stamp</option>
+              <option value="mg:editorial_breaking">MG: Editorial Breaking</option>
             </optgroup>
             <optgroup label="Data & Charts">
               <option value="mg:stat_counter">MG: Stat Counter</option>
+              <option value="mg:impact_counter">MG: Impact Counter</option>
               <option value="mg:dual_metric">MG: Dual Metric</option>
               <option value="mg:bar_chart">MG: Bar Chart</option>
               <option value="mg:line_graph">MG: Line Graph</option>
@@ -493,8 +513,12 @@ const SceneCard: React.FC<{
               <option value="mg:checklist_reveal">MG: Checklist Reveal</option>
               <option value="mg:timeline_flow">MG: Timeline Flow</option>
               <option value="mg:pyramid_hierarchy">MG: Pyramid Hierarchy</option>
+              <option value="mg:lesson_framework">MG: Lesson Framework</option>
+              <option value="mg:swot_matrix">MG: SWOT Matrix</option>
             </optgroup>
-            <optgroup label="Comparisons & Alerts">
+            <optgroup label="Niche, Comparisons & Alerts">
+              <option value="mg:sales_funnel">MG: Sales Funnel</option>
+              <option value="mg:location_pin_card">MG: Location Pin Card</option>
               <option value="mg:comparison">MG: Comparison</option>
               <option value="mg:myth_vs_fact">MG: Myth vs Fact</option>
               <option value="mg:warning_alert">MG: Warning Alert</option>
@@ -529,7 +553,8 @@ const SceneCard: React.FC<{
                 scene.mgTemplate === 'spotlight_word' ||
                 scene.mgTemplate === 'chapter_stamp' ||
                 scene.mgTemplate === 'line_graph' ||
-                scene.mgTemplate === 'donut_breakdown') && (
+                scene.mgTemplate === 'donut_breakdown' ||
+                scene.mgTemplate === 'impact_counter') && (
                 <input
                   type="text"
                   value={scene.mgData?.highlightValue ?? ''}
@@ -570,7 +595,12 @@ const SceneCard: React.FC<{
               scene.mgTemplate === 'checklist_reveal' ||
               scene.mgTemplate === 'donut_breakdown' ||
               scene.mgTemplate === 'dual_metric' ||
-              scene.mgTemplate === 'pyramid_hierarchy') && (
+              scene.mgTemplate === 'pyramid_hierarchy' ||
+              scene.mgTemplate === 'sales_funnel' ||
+              scene.mgTemplate === 'location_pin_card' ||
+              scene.mgTemplate === 'swot_matrix' ||
+              scene.mgTemplate === 'lesson_framework' ||
+              scene.mgTemplate === 'editorial_breaking') && (
               <textarea
                 rows={2}
                 value={(scene.mgData?.items || []).join('\n')}
@@ -595,7 +625,8 @@ const SceneCard: React.FC<{
 
             {(scene.mgTemplate === 'bar_chart' ||
               scene.mgTemplate === 'line_graph' ||
-              scene.mgTemplate === 'donut_breakdown') && (
+              scene.mgTemplate === 'donut_breakdown' ||
+              scene.mgTemplate === 'sales_funnel') && (
               <input
                 type="text"
                 value={(scene.mgData?.chartValues || []).join(', ')}
@@ -890,6 +921,7 @@ export const StoryboardTab: React.FC<StoryboardTabProps> = ({
               scene={scene}
               aspectRatio={project.aspectRatio}
               stylePreset={project.stylePreset}
+              contentNiche={project.contentNiche}
               onUpdateScene={onUpdateScene}
               onRegenerateScene={onRegenerateScene}
               onReplaceSceneImage={onReplaceSceneImage}

@@ -245,6 +245,7 @@ export function App() {
           optionalScript: project.scriptText,
           aspectRatio: project.aspectRatio,
           stylePreset: project.stylePreset,
+          contentNiche: project.contentNiche,
           customStyle: project.customStyle,
           characterLock: project.characterLock,
         });
@@ -280,6 +281,7 @@ export function App() {
           optionalScript: project.scriptText,
           aspectRatio: project.aspectRatio,
           stylePreset: project.stylePreset,
+          contentNiche: project.contentNiche,
           customStyle: project.customStyle,
           characterLock: project.characterLock,
           onKeysUpdated: setCfKeys,
@@ -387,6 +389,7 @@ export function App() {
         audioBlob: project.audioBlob,
         captionStyle,
         stylePreset: project.stylePreset,
+        contentNiche: project.contentNiche,
         podcastMode,
         onProgress: (percent, label) => setRenderProgress({ percent, label }),
       });

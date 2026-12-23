@@ -84,7 +84,88 @@ export type MgTemplate =
   | 'dual_metric'
   | 'warning_alert'
   | 'pyramid_hierarchy'
-  | 'chapter_stamp';
+  | 'chapter_stamp'
+  | 'sales_funnel'
+  | 'location_pin_card'
+  | 'swot_matrix'
+  | 'lesson_framework'
+  | 'impact_counter'
+  | 'editorial_breaking';
+
+export type ContentNicheId =
+  | 'auto'
+  | 'marketing_sales'
+  | 'real_estate'
+  | 'corporate_growth'
+  | 'online_teaching'
+  | 'humanitarian'
+  | 'politics_policy';
+
+export interface ContentNicheInfo {
+  id: ContentNicheId;
+  name: string;
+  subtitle: string;
+  preferredTemplates: MgTemplate[];
+  promptGuidance: string;
+}
+
+export const CONTENT_NICHES: ContentNicheInfo[] = [
+  {
+    id: 'auto',
+    name: 'Auto-Detect',
+    subtitle: 'Let AI choose the best visual mood & templates from your audio',
+    preferredTemplates: ['kinetic_title', 'callout_card', 'stat_counter', 'bullet_list'],
+    promptGuidance: 'Adapt visual mood and template choices naturally to the script topic.',
+  },
+  {
+    id: 'marketing_sales',
+    name: 'Marketing, Branding & Sales',
+    subtitle: 'Obsidian & Champagne Gold — Funnels, ROI, hooks & conversions',
+    preferredTemplates: ['sales_funnel', 'dual_metric', 'headline_highlight', 'comparison'],
+    promptGuidance:
+      'Focus on branding, buyer psychology, conversion funnels, and persuasive business visuals.',
+  },
+  {
+    id: 'real_estate',
+    name: 'Real Estate & Land Marketing',
+    subtitle: 'Deep Forest Slate & Warm Gold — Locations, appreciation & plots',
+    preferredTemplates: ['location_pin_card', 'line_graph', 'dual_metric', 'bar_chart'],
+    promptGuidance:
+      'Focus on land development, architectural photography, location value, ROI, and property specs.',
+  },
+  {
+    id: 'corporate_growth',
+    name: 'Corporate, Business & Growth',
+    subtitle: 'Carbon & Platinum Ice — Strategy, SWOT, KPIs & scale',
+    preferredTemplates: ['swot_matrix', 'donut_breakdown', 'line_graph', 'pyramid_hierarchy'],
+    promptGuidance:
+      'Focus on executive strategy, corporate growth, market share, frameworks, and leadership.',
+  },
+  {
+    id: 'online_teaching',
+    name: 'Online Teaching & Courses',
+    subtitle: 'Deep Indigo & Luminous Cyan — Modules, steps & checklists',
+    preferredTemplates: ['lesson_framework', 'timeline_flow', 'checklist_reveal', 'chapter_stamp'],
+    promptGuidance:
+      'Focus on clear educational clarity, step-by-step frameworks, modules, and student takeaways.',
+  },
+  {
+    id: 'humanitarian',
+    name: 'Humanitarian & Impact',
+    subtitle: 'Warm Charcoal & Amber-Ivory — Community, relief & mission',
+    preferredTemplates: ['impact_counter', 'quote_pull', 'donut_breakdown', 'spotlight_word'],
+    promptGuidance:
+      'Focus on dignified human impact, community resilience, charitable metrics, and inspiring leadership.',
+  },
+  {
+    id: 'politics_policy',
+    name: 'Politics & Public Policy',
+    subtitle: 'Editorial Slate & Muted Crimson — Commentary, facts & policy',
+    preferredTemplates: ['editorial_breaking', 'myth_vs_fact', 'timeline_flow', 'bar_chart'],
+    promptGuidance:
+      'Focus on journalistic neutrality, civic policy analysis, fact-checking, and historical timelines.',
+  },
+];
 
 export interface MgData {
   badge?: string;
@@ -140,6 +221,7 @@ export interface ProjectRecord {
   updatedAt: number;
   aspectRatio: AspectRatio;
   stylePreset: StylePresetId;
+  contentNiche?: ContentNicheId;
   customStyle: string;
   characterLock: string;
   inputMode: InputMode;

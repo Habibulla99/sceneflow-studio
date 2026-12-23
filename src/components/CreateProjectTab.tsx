@@ -10,8 +10,10 @@ import {
   Volume2,
 } from 'lucide-react';
 import {
+  CONTENT_NICHES,
   STYLE_PRESETS,
   type AspectRatio,
+  type ContentNicheId,
   type InputMode,
   type PipelineProgress,
   type ProjectRecord,
@@ -289,11 +291,47 @@ export const CreateProjectTab: React.FC<CreateProjectTabProps> = ({
         )}
       </div>
 
+      {/* Content Niche Selector */}
+      <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-5 space-y-4">
+        <div>
+          <h2 className="text-base font-semibold text-zinc-100">
+            2. Content Niche &amp; Color Palette (Optional)
+          </h2>
+          <p className="text-xs text-zinc-400">
+            Guides the AI scene planner&apos;s template selection, photo mood, and luxury color theme.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+          {CONTENT_NICHES.map((niche) => {
+            const active = (project.contentNiche || 'auto') === niche.id;
+            return (
+              <button
+                key={niche.id}
+                type="button"
+                onClick={() => onUpdateProject({ contentNiche: niche.id as ContentNicheId })}
+                className={`rounded-xl border p-3 text-left transition ${
+                  active
+                    ? 'border-amber-400/70 bg-amber-500/10'
+                    : 'border-zinc-800 bg-zinc-950/80 hover:border-zinc-700'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-zinc-100">{niche.name}</span>
+                  {active && <span className="h-2 w-2 rounded-full bg-amber-400" />}
+                </div>
+                <p className="mt-1 text-[11px] text-zinc-400 line-clamp-2">{niche.subtitle}</p>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {/* Visual Style Presets & Character Lock */}
       <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-5 space-y-4">
         <div>
           <h2 className="text-base font-semibold text-zinc-100">
-            2. Visual Style & Character Lock
+            3. Visual Style & Character Lock
           </h2>
           <p className="text-xs text-zinc-400">
             Choose a base aesthetic and lock recurring characters or themes across every scene.

@@ -2,6 +2,7 @@ import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
 import type {
   AspectRatio,
   CaptionStyle,
+  ContentNicheId,
   SceneItem,
   StylePresetId,
   WhisperSegment,
@@ -15,6 +16,7 @@ export interface RenderVideoOptions {
   audioBlob?: Blob;
   captionStyle: CaptionStyle;
   stylePreset?: StylePresetId;
+  contentNiche?: ContentNicheId;
   podcastMode: boolean;
   onProgress: (percent: number, stageLabel: string) => void;
 }
@@ -250,6 +252,7 @@ async function renderWithWebCodecs(params: {
       transcriptSegments: options.transcriptSegments,
       captionStyle: options.captionStyle,
       stylePreset: options.stylePreset,
+      contentNiche: options.contentNiche,
       podcastMode: options.podcastMode,
       rmsEnvelope,
       fps,
@@ -370,6 +373,7 @@ async function renderWithMediaRecorderFallback(params: {
       transcriptSegments: options.transcriptSegments,
       captionStyle: options.captionStyle,
       stylePreset: options.stylePreset,
+      contentNiche: options.contentNiche,
       podcastMode: options.podcastMode,
       rmsEnvelope,
       fps,
